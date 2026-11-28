@@ -78,11 +78,10 @@ check(__vis('base') === 'hidden' && __vis('ov') === 'visible', 'hero screen over
 // engine runs: assert only what is clock-independent - the next image came, and only after the
 // previous call finished (done event or its timeout was logged before it).
 // the gap / key-quiet rules use the real clock (Date) while the stub timers don't: switch them off
-// for this check so the result doesn't depend on how fast the engine runs
+// for these checks (through the hero change below) so the result doesn't depend on how fast the engine runs
 var __gap = JellyCast.config.ivMinGapMs, __quiet = JellyCast.config.ivKeyQuietMs;
 JellyCast.config.ivMinGapMs = 0; JellyCast.config.ivKeyQuietMs = 0;
 key(29461); __drain(); __drain();
-JellyCast.config.ivMinGapMs = __gap; JellyCast.config.ivKeyQuietMs = __quiet;
 var __inits = 0; for (var q = 0; q < __ivCalls.length; q++) if (__ivCalls[q].indexOf('InitPlayer') === 0) __inits++;
 var __hb = __http.join('\n');
 check(__inits >= 2 && (__hb.indexOf('msg=no%20done%20event%20after') >= 0 || __hb.indexOf('msg=done%20after') >= 0),
@@ -99,6 +98,7 @@ var __ivj = __ivCalls.join(',');
 var __iS1 = __ivj.lastIndexOf('/Items/s1/'), __iM1 = __ivj.lastIndexOf('/Items/m1/');
 check(__iS1 >= 0 && __iM1 > __iS1 && __ivj.substring(__iS1, __iM1).indexOf('ClearScreen') >= 0,
   'hero item changed: the previous image (s1) is cleared before the next one (m1) is loaded: ' + __ivj.substring(__iS1, __iM1 + 20).replace(/http[^,]*Items/g, '').substring(0, 160));
+JellyCast.config.ivMinGapMs = __gap; JellyCast.config.ivKeyQuietMs = __quiet;
 function countHttp(re) { var n = 0; for (var i = 0; i < __http.length; i++) if (re.test(__http[i])) n++; return n; }
 check(__http.join('\n').indexOf('type=prefetch&msg=prefetch%20item%20Film%20(m1)') >= 0 && __http.join('\n').indexOf('msg=details%20from%20cache') >= 0 && countHttp(/GET .*\/Items\/m1\?/) === 1,
   'focus rest prefetched the item: details rendered from cache, one /Items/m1 request: ' + countHttp(/GET .*\/Items\/m1\?/));
