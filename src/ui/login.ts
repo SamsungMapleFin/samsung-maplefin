@@ -5,7 +5,7 @@ import { clampHtml } from './text';
 import { type AuthResult, api, errStatus } from '../jellyfin/api';
 import { detectPlugin } from '../jellyfin/stream';
 import { loadUserPrefs } from '../jellyfin/tracks';
-import { errText, go, hideBackdrop, reportError, reset, screenRoot, setHeaderTitle, type Screen } from '../app';
+import { errText, go, hideBackdrop, reportError, reset, screenRoot, setHeaderTitle, type Screen, uiGen } from '../app';
 import { log } from '../debug';
 import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
@@ -23,6 +23,8 @@ const USER_Y = 176;
 const PW_Y = 254;
 
 const L = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   mode: 'qc' as 'qc' | 'pw',
   active: false,
   root: null as HTMLElement | null,
@@ -44,7 +46,8 @@ const L = {
 };
 
 function ensureRoot(): void {
-  if (L.root) return;
+  if (L.root && L.uiGen === uiGen()) return;
+  L.uiGen = uiGen();
   const r = screenRoot('login');
   r.innerHTML =
     '<div id="lg-qc" style="left:0px;top:0px;width:960px;height:540px">' +

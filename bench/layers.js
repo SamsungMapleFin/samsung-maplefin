@@ -1,5 +1,5 @@
 (function () {
-  var U = 'http://192.168.20.102/bench/';
+  var U = window.__benchBase || 'bench/'; // base URL of the bench assets (set __benchBase when injecting remotely)
   var B = window.__bench3 = { res: [], done: false };
   var root = document.createElement('div');
   root.style.position = 'absolute'; root.style.left = '0px'; root.style.top = '0px'; root.style.width = '960px'; root.style.height = '540px'; root.style.zIndex = '9999'; root.style.backgroundColor = '#101018';

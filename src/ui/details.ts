@@ -5,7 +5,7 @@ import { IMG } from '../config';
 //  - Movie / Episode / Video : pill buttons (resume / from the beginning / all episodes) + audio / subtitles
 //  - Series                  : season tabs + episode list (thumb, progress, watched) in pages of 3
 // Focus: buttons / tabs swap their class (two small boxes), episode rows get the focus ring.
-import { backdropItemChanging, backdropOnPlane, fail, go, perfMark, screenRoot, setHeaderTitle, wantBackdrop, type Screen } from '../app';
+import { backdropItemChanging, backdropOnPlane, fail, go, perfMark, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
 import { type Item, backdropUrl, imageUrl, posterUrl } from '../jellyfin/api';
 import { FRESH_MS, cacheAge, cachedApi, itemKey, peekItem } from '../jellyfin/prefetch';
 import { log } from '../debug';
@@ -40,6 +40,8 @@ const BTN_STEP = 226;
 const TAB_STEP = 158;
 
 const D = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   item: null as Item | null,
   area: 'buttons' as Area,
   gen: 0,
@@ -59,7 +61,8 @@ const D = {
 };
 
 function ensureRoot(): void {
-  if (D.root) return;
+  if (D.root && D.uiGen === uiGen()) return;
+  D.uiGen = uiGen();
   const r = screenRoot('details');
   r.innerHTML =
     '<div id="d-hero" style="left:32px;top:64px;width:640px;height:220px"></div>' +

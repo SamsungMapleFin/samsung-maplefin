@@ -4,7 +4,7 @@
 // a focus move inside a row only moves the focus ring, leaving the visible page of a row rebuilds
 // that row's cards at once.
 import { t } from '../i18n';
-import { app, fail, go, hideBackdrop, perfMark, reset, screenRoot, setHeaderTitle, toast, wantBackdrop, type Screen } from '../app';
+import { app, fail, go, hideBackdrop, perfMark, reset, screenRoot, setHeaderTitle, toast, wantBackdrop, type Screen, uiGen } from '../app';
 import { config } from '../config';
 import { type Item, api, backdropUrl } from '../jellyfin/api';
 import type { Key } from '../platform/types';
@@ -36,6 +36,8 @@ const CARDS_Y = 32; // inside the strip
 const X0 = 32;
 
 const H = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   rows: [] as Row[],
   cur: 0,
   loaded: false,
@@ -72,7 +74,8 @@ function makeRow(title: string, kind: Row['kind'], items: Item[]): Row {
 // ---------------- DOM ----------------
 
 function ensureRoot(): HTMLElement {
-  if (H.root) return H.root;
+  if (H.root && H.uiGen === uiGen()) return H.root;
+  H.uiGen = uiGen();
   const r = screenRoot('home');
   r.innerHTML =
     '<div id="h-user" class="t r s15 c2" style="left:250px;top:27px;width:160px;height:20px"></div>' +

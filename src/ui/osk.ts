@@ -2,7 +2,7 @@
 // firmware emulator, ime2.js failing). Bottom panel 960x300; focus = class swap on two 60x40 keys
 // (tiny dirty box); typing changes one text line.
 import { t } from '../i18n';
-import { app } from '../app';
+import { app, uiGen } from '../app';
 import type { Key } from '../platform/types';
 import { byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 
@@ -21,6 +21,8 @@ const KX = 160;
 const KY = 86; // keys top inside the panel (special row ends at 302 < 304)
 
 const K = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   open: false,
   made: false,
   r: 0,
@@ -64,10 +66,11 @@ function cls(r: number, _c: number, f: boolean): string {
 }
 
 function make(): void {
-  if (K.made) return;
+  if (K.made && K.uiGen === uiGen()) return;
+  K.uiGen = uiGen();
   K.made = true;
   const root = mk(byId('app')!, 'osk', 'sf', 0, PY, 960, 540 - PY);
-  root.style.zIndex = '20';
+  root.style.zIndex = '35'; // above the focus ring (30)
   root.style.visibility = 'hidden';
   K.root = root;
   root.innerHTML =

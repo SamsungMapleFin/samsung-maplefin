@@ -39,3 +39,4 @@ emu/
 *.swp
 .DS_Store
 /out/
+gallery/shots/

@@ -2,7 +2,7 @@
 // focus ring (+ counter); leaving the page swaps the whole page at once (one innerHTML = one
 // repaint). The first-letter indicator follows focus after a short rest.
 import { t } from '../i18n';
-import { fail, go, hideBackdrop, perfMark, screenRoot, setHeaderTitle, type Screen } from '../app';
+import { fail, go, hideBackdrop, perfMark, screenRoot, setHeaderTitle, type Screen, uiGen } from '../app';
 import { config } from '../config';
 import { type Item, api } from '../jellyfin/api';
 import type { Key } from '../platform/types';
@@ -22,6 +22,8 @@ const X0 = 60;
 const LETTER_REST_MS = 400;
 
 const LB = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   view: null as Item | null,
   types: 'Movie,Series',
   pages: {} as { [page: string]: 'loading' | 'done' },
@@ -53,7 +55,8 @@ function typesFor(v: Item): string {
 }
 
 function ensureRoot(): void {
-  if (LB.root) return;
+  if (LB.root && LB.uiGen === uiGen()) return;
+  LB.uiGen = uiGen();
   const r = screenRoot('library');
   r.innerHTML =
     '<div id="lb-title" class="t s24 b c1" style="left:32px;top:54px;width:600px;height:30px"></div>' +
@@ -155,7 +158,7 @@ export const libraryScreen: Screen = {
     LB.active = true;
     ensureRoot();
     hideBackdrop();
-    setHeaderTitle('<span class="c3">\u25c0\u25c0  \u25b6\u25b6</span>', true);
+    setHeaderTitle('<span class="c3">\u25c4\u25c4  \u25ba\u25ba</span>', true);
     const v = p.view as Item;
     if (restore && LB.view && v && LB.view.Id === v.Id) {
       buildPage();

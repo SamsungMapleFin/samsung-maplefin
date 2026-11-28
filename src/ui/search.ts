@@ -1,7 +1,7 @@
 // Search (DOM): one text field (native IME or on-screen keyboard) + a static result grid of
 // 7 x 2 small posters (movies, series, episodes). Focus: field = class swap, results = focus ring.
 import { t } from '../i18n';
-import { fail, go, hideBackdrop, perfMark, screenRoot, setHeaderTitle, type Screen } from '../app';
+import { fail, go, hideBackdrop, perfMark, screenRoot, setHeaderTitle, type Screen, uiGen } from '../app';
 import { log } from '../debug';
 import { type Item, api } from '../jellyfin/api';
 import type { Key } from '../platform/types';
@@ -21,6 +21,8 @@ const ROWS = 2;
 const STEP_Y = 180;
 
 const SR = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   active: false,
   root: null as HTMLElement | null,
   term: '',
@@ -33,7 +35,8 @@ const SR = {
 };
 
 function ensureRoot(): void {
-  if (SR.root) return;
+  if (SR.root && SR.uiGen === uiGen()) return;
+  SR.uiGen = uiGen();
   const r = screenRoot('search');
   r.innerHTML =
     '<div class="t s24 b c1" style="left:32px;top:58px;width:400px;height:30px">' + esc(t('search')) + '</div>' +
@@ -95,7 +98,7 @@ function runSearch(): void {
     return;
   }
   SR.status = '\u2026';
-  setText(byId('sr-status'), '\u201e' + term + '\u201d \u2026');
+  setText(byId('sr-status'), '"' + term + '" \u2026');
   renderGrid();
   updateFocus();
   log('search', term);
@@ -104,7 +107,7 @@ function runSearch(): void {
     const items = (res && res.Items) || [];
     SR.grid.setItems(items);
     SR.status = items.length ? '' : t('searchEmpty', term);
-    setText(byId('sr-status'), items.length ? t('searchResults') + ': \u201e' + term + '\u201d' : '');
+    setText(byId('sr-status'), items.length ? t('searchResults') + ': "' + term + '"' : '');
     renderGrid();
     if (items.length && !SR.editing) SR.area = 'results';
     updateFocus();
@@ -173,7 +176,7 @@ export const searchScreen: Screen = {
       if (k === 'ff' || k === 'rw') g.focusIndex(Math.max(0, Math.min(g.total - 1, g.index + (k === 'ff' ? 1 : -1) * COLS * ROWS)));
       else if (!g.move(k === 'left' ? -1 : k === 'right' ? 1 : 0, k === 'up' ? -1 : k === 'down' ? 1 : 0) && k === 'up') {
         SR.area = 'field';
-        setText(byId('sr-status'), g.total ? t('searchResults') + ': \u201e' + SR.term + '\u201d' : '');
+        setText(byId('sr-status'), g.total ? t('searchResults') + ': "' + SR.term + '"' : '');
       }
       if (g.first !== SR.builtFirst) renderGrid();
       updateFocus();

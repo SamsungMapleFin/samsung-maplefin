@@ -3,7 +3,7 @@
 // 'segments' (default) -> the app plays Jellyfin's 60 s HLS TS segments one by one (position =
 // segment start + player time, seek = play the target segment at an offset); progressive
 // transcode fallbacks -> new PlaybackInfo with StartTimeTicks and a restarted stream.
-import { app, back, errText, go, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams } from '../app';
+import { app, back, errText, go, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
 import { config, IMG } from '../config';
 import { log } from '../debug';
 import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api } from '../jellyfin/api';
@@ -26,6 +26,8 @@ import { episodeCode } from './cards';
 type PState = 'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'error' | 'ended';
 
 const P = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   /** last painted OSD second / active subtitle cue (repaint only on change) */
   osdSec: -1,
   cueIdx: -1,
@@ -158,7 +160,8 @@ function titles(): [string, string] {
 }
 
 function ensureRoot(): void {
-  if (P.root) return;
+  if (P.root && P.uiGen === uiGen()) return;
+  P.uiGen = uiGen();
   const r = screenRoot('player');
   r.innerHTML =
     '<div id="p-sub" style="left:60px;top:440px;width:840px;height:72px;z-index:3"><div id="p-subt" class="sub" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"></div></div>' +

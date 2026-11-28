@@ -1,6 +1,6 @@
 // Canvas as a UI renderer on Maple 5.1: realistic frame costs.
 (function () {
-  var U = 'http://192.168.20.102/bench/';
+  var U = window.__benchBase || 'bench/'; // base URL of the bench assets (set __benchBase when injecting remotely)
   var B = window.__cv = { res: [], done: false, info: [] };
   var root = document.createElement('div');
   root.style.position = 'absolute'; root.style.left = '0px'; root.style.top = '0px'; root.style.width = '960px'; root.style.height = '540px'; root.style.zIndex = '9999'; root.style.backgroundColor = '#0b0b10';

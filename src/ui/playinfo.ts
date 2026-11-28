@@ -1,7 +1,7 @@
 // Playback info panel (player OSD "Informacje"): what is playing and how. Solid PNG panel over the
 // video; rows are rebuilt from a provider every second but only lines whose text changed are
 // touched (small repaints). Closed with RETURN / OK / INFO.
-import { app } from '../app';
+import { app, uiGen } from '../app';
 import type { Key } from '../platform/types';
 import { asset, byId, div, esc, mk, setHtml, vis } from './dom';
 
@@ -16,6 +16,8 @@ export interface InfoProvider {
 }
 
 const PI = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   open: false,
   made: false,
   root: null as HTMLElement | null,
@@ -26,10 +28,11 @@ const PI = {
 };
 
 function make(): void {
-  if (PI.made) return;
+  if (PI.made && PI.uiGen === uiGen()) return;
+  PI.uiGen = uiGen();
   PI.made = true;
   const r = mk(byId('app')!, 'pinfo', '', 160, 50, 640, 440);
-  r.style.zIndex = '26';
+  r.style.zIndex = '37'; // above the focus ring (30)
   r.style.visibility = 'hidden';
   let h = asset('panel', 0, 0, 640, 440) + '<div id="pi-title" class="t s19 b c1" style="left:28px;top:16px;width:580px;height:24px"></div>';
   for (let i = 0; i < ROWS; i++) {

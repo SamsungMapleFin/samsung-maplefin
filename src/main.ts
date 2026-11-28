@@ -18,6 +18,7 @@ import { searchScreen } from './ui/search';
 import { serverScreen } from './ui/server';
 import { oskKey, oskOpen } from './ui/osk';
 import { playInfoKey, playInfoOpen } from './ui/playinfo';
+import { pickerKey, pickerOpen } from './ui/picker';
 import { benchResults, runBench } from './bench';
 import { tracksKey, tracksOpen } from './ui/trackmenu';
 import { loadUserPrefs } from './jellyfin/tracks';
@@ -120,6 +121,7 @@ function dispatchKey(k: Key): boolean {
       return true;
     }
     if (oskOpen()) return oskKey(k);
+    if (pickerOpen()) return pickerKey(k);
     if (playInfoOpen()) return playInfoKey(k);
     if (tracksOpen()) return tracksKey(k);
     if (infoOpen()) return infoKey(k);

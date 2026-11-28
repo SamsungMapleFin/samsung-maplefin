@@ -1,7 +1,7 @@
 import { IMG } from '../config';
 // Audio / subtitle side menu (player: green / TOOLS; Details: Audio / Napisy buttons).
 // Right panel 400x540, solid colours; focus = class swap of two 372x34 rows.
-import { app } from '../app';
+import { app, uiGen } from '../app';
 import type { MediaSource } from '../jellyfin/api';
 import { type TrackSel, isTextSub, streamsOf, trackLabel } from '../jellyfin/tracks';
 import type { Key } from '../platform/types';
@@ -21,6 +21,8 @@ const TOP = 68;
 const ROWS = 12;
 
 const TM = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   open: false,
   made: false,
   root: null as HTMLElement | null,
@@ -31,10 +33,11 @@ const TM = {
 };
 
 function make(): void {
-  if (TM.made) return;
+  if (TM.made && TM.uiGen === uiGen()) return;
+  TM.uiGen = uiGen();
   TM.made = true;
   const r = mk(byId('app')!, 'tm', 'sf', 560, 0, 400, 540);
-  r.style.zIndex = '20';
+  r.style.zIndex = '35'; // above the focus ring (30)
   r.style.visibility = 'hidden';
   r.innerHTML =
     div('line', 0, 0, 2, 540, '') +

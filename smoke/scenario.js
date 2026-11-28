@@ -39,9 +39,12 @@ function __drainTo(limit) { for (var n = 0; n < 2000; n++) { __timers.sort(funct
 function thumbSrcs() { var o = []; for (var i = 0; i < 12; i++) { var e = __els['p-th' + i]; if (e && e._src) o.push(e._src.replace(/^.*Trickplay\/m1\/320\//, '').replace(/\.jpg\?.*$/, '') + (e.style.visibility === 'visible' ? '*' : '')); } return o.join(' '); }
 function ivCalled(prefix) { for (var i = __ivCalls.length - 1; i >= 0; i--) if (__ivCalls[i].indexOf(prefix) === 0) return __ivCalls[i]; return ''; }
 
+// neutral test server + bridge (no developer LAN values; the debug build may have none baked in)
+__files['JellyCast/settings.json'] = JSON.stringify({ jellycast: JSON.stringify({ server: 'http://jellyfin.test:8096' }) });
+JellyCast.config.bridge = 'http://bridge.test:8100';
 JellyCast.boot();
 __drain();
-check(JellyCast.config.version === '0.5.22' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.22 defaults: ImageViewer on, native-call safety delays');
+check(JellyCast.config.version === '0.5.23' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.23 defaults: ImageViewer on, native-call safety delays');
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 JellyCast.config.jumpSafeMs = 0;
 JellyCast.config.restartSafeMs = 0;
@@ -97,7 +100,7 @@ check(called('saver off') === 'saver off', 'screensaver off while playing');
 check(__vis('base') === 'hidden' && __vis('ov') === 'hidden', 'video mode: page fully transparent');
 var play = called('ResumePlay ');
 check(__http.join('\n').indexOf('/videos/m1/main.m3u8?MediaSourceId=m1') >= 0 && __http.join('\n').indexOf('SegmentLength=30') >= 0, 'segments mode: main.m3u8 fetched from the server (no bridge)');
-check(play === 'ResumePlay 30 http://192.168.20.109:8096/videos/m1/hls1/main/5.ts?MediaSourceId=m1&ApiKey=tok123&runtimeTicks=3000000000', 'resume 330 s -> segment 5 @30 s: ' + play);
+check(play === 'ResumePlay 30 http://jellyfin.test:8096/videos/m1/hls1/main/5.ts?MediaSourceId=m1&ApiKey=tok123&runtimeTicks=3000000000', 'resume 330 s -> segment 5 @30 s: ' + play);
 check(__http.join('\n').indexOf('main.m3u8?MediaSourceId=m1&PlaySessionId=ps1&ApiKey=tok123&AudioStreamIndex=1') >= 0, 'preferred audio (pol, index 1) put into the stream URL');
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') < 0, 'text subtitles NOT fetched before playback runs (their parse must not delay Play)');
 JCPlayer.OnBufferingComplete();
@@ -245,7 +248,7 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.22') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.23') >= 0, 'arrows only: "Ustawienia" opens info/settings');
 key(29461); key(29443);
 check(__html('info').indexOf('Napisy: auto') >= 0 || (__els['inf1'] && __els['inf1'].firstChild && __els['inf1'].firstChild.innerHTML.indexOf('Napisy: auto') >= 0) || __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0,
   'settings: "Napisy" cycles text -> auto (persisted)');
@@ -263,7 +266,7 @@ check(top() === 'details', 'details again');
 __calls = [];
 key(29443);
 var pp = called('ResumePlay ');
-check(pp.indexOf('http://192.168.20.109:8096/JellyCast/Hls/m1/main.m3u8?MediaSourceId=m1') === 15 && pp.indexOf('ResumePlay 330 ') === 0 && pp.indexOf('|COMPONENT=HLS') > 0 &&
+check(pp.indexOf('http://jellyfin.test:8096/JellyCast/Hls/m1/main.m3u8?MediaSourceId=m1') === 15 && pp.indexOf('ResumePlay 330 ') === 0 && pp.indexOf('|COMPONENT=HLS') > 0 &&
   pp.indexOf('AudioCodec=aac&') > 0 && pp.indexOf('SegmentLength=6') > 0 && pp.indexOf('StartTimeTicks') < 0 && pp.indexOf('ApiKey=tok123') > 0,
   'plugin url (native HLS, aac, 6 s segments, no StartTimeTicks -> ResumePlay 330, ApiKey): ' + pp);
 JCPlayer.OnBufferingComplete();
@@ -300,7 +303,7 @@ check(ps.indexOf('JcStartSec=330') > 0 && ps.indexOf('JcInfo') < 0 && ps.indexOf
   'start-sec: Play (not ResumePlay) of the trimmed playlist with JcStartSec=330, no JcInfo: ' + ps);
 check(__http.join('\n').indexOf('JcStartSec=330') > 0 && __http.join('\n').indexOf('&JcInfo=1') > 0, 'start-sec: tag fetched with JcInfo=1');
 var __hj = __http.join('\n');
-check(__hj.indexOf('GET http://192.168.20.109:8096/JellyCast/Hls/m1/hls1/main/54.ts') > 0 && __hj.indexOf('msg=warmup%3A%20playlist') > 0 && __hj.indexOf('msg=Play()%20returned%20in') > 0 &&
+check(__hj.indexOf('GET http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') > 0 && __hj.indexOf('msg=warmup%3A%20playlist') > 0 && __hj.indexOf('msg=Play()%20returned%20in') > 0 &&
   __hj.indexOf('hls1/main/54.ts') < __hj.indexOf('msg=Play()%20returned'),
   'warm-up: first segment of the trimmed playlist requested (headers only) BEFORE the blocking Play()');
 JCPlayer.OnBufferingComplete();
@@ -333,7 +336,7 @@ check(top() === 'player' && called('Play ') === '' && called('ResumePlay ') === 
   'warm-up pending: no Play() yet, status "Serwer przygotowuje strumień… (N s)": ' + __html('p-busyt'));
 JellyCast.key({ keyCode: 88 }); __drainTo(5000);
 __hj = __http.join('\n');
-check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://192.168.20.109:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('ActiveEncodings') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
+check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('ActiveEncodings') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
   'BACK during the warm-up: segment request aborted, transcode stopped, back to details, Play() never called');
 __routes.shift();
 __drain();
@@ -346,7 +349,7 @@ key(5); key(29443);
 __hj = __http.join('\n');
 var p0 = called('Play ');
 check(p0.indexOf('/JellyCast/Hls/m1/main.m3u8?') > 0 && p0.indexOf('JcInfo') < 0 && p0.indexOf('JcStartSec') < 0 && __hj.indexOf('main.m3u8?') > 0 && __hj.indexOf('&JcInfo=1') > 0 &&
-  __hj.indexOf('GET http://192.168.20.109:8096/JellyCast/Hls/m1/seg/main/0.ts?ApiKey=tok123&q=K1') >= 0 && __hj.indexOf('seg/main/0.ts') < __hj.indexOf('msg=Play()%20returned'),
+  __hj.indexOf('GET http://jellyfin.test:8096/JellyCast/Hls/m1/seg/main/0.ts?ApiKey=tok123&q=K1') >= 0 && __hj.indexOf('seg/main/0.ts') < __hj.indexOf('msg=Play()%20returned'),
   'plugin start 0: warm-up via JcInfo=1 + short first segment URL before Play(): ' + p0.substring(0, 80));
 key(88);
 __routes.shift();
@@ -378,7 +381,7 @@ var __vtt = ['WEBVTT', ''];
 for (var c = 0; c < 1800; c++) { __vtt.push(String(c + 1)); __vtt.push(__vt(c * 3000) + ' --> ' + __vt(c * 3000 + 2500)); __vtt.push('Linia numer ' + c + ' <i>kursywa</i>'); __vtt.push('druga linia ' + c); __vtt.push(''); }
 __route(/big\.vtt/, __vtt.join('\n'));
 __http = [];
-JellyCast.subs.load('http://192.168.20.109:8096/big.vtt', 3060);
+JellyCast.subs.load('http://jellyfin.test:8096/big.vtt', 3060);
 __drainTo(1); // download + the first slice only
 var __ci = JellyCast.subs.cueIndex(3061);
 check(__ci >= 0 && JellyCast.subs.cueLines(__ci)[0] === 'Linia numer 1020 kursywa' && JellyCast.subs.cueIndex(30) < 0,
@@ -391,7 +394,7 @@ var __sl = /cues%20parsed%20in%20([0-9]+)%20slices%2C%20max%20slice%20([0-9]+)%2
 print('     (subs 1800 cues: ' + (__sl ? __sl[1] + ' slices, max slice ' + __sl[2] + ' ms in this engine' : 'no log') + ')');
 check(__http.join('\n').indexOf('first%20cue%20at%20position%20ready') >= 0, "'first cue at position ready' logged");
 // seek into a part that is not parsed: targeted parse first
-JellyCast.subs.load('http://192.168.20.109:8096/big.vtt', 0);
+JellyCast.subs.load('http://jellyfin.test:8096/big.vtt', 0);
 __drainTo(1);
 JellyCast.subs.focus(4500);
 __drainTo(1);

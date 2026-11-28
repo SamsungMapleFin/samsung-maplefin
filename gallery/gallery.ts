@@ -50,15 +50,15 @@ const STATES: { [name: string]: { login: boolean; steps: Step[] } } = {
   'player-info-panel': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('info')], [200, k('down')], [200, k('right')], [200, k('enter')]] },
   settings: { login: true, steps: [[300, k('blue')]] },
   logs: { login: true, steps: [[300, k('blue')], [200, k('up')], [100, k('up')]].concat(keys('down', 'down', 'down', 'down', 'down', 'enter')) as Step[] },
-  'toast-info': { login: true, steps: [[300, () => toast('Przykładowy komunikat informacyjny, dość długi, żeby sprawdzić przycinanie', 'info', 60000)]] },
-  'toast-error': { login: true, steps: [[300, () => toast('Błąd: The video codec is not supported (VAAPI) – very long error text that must be clipped', 'error', 60000)]] },
+  'toast-info': { login: true, steps: [[300, () => toast('An example information message, long enough to check the clipping of long texts', 'info', 60000)]] },
+  'toast-error': { login: true, steps: [[300, () => toast('Error: The video codec is not supported (VAAPI) - a very long error text that must be clipped', 'error', 60000)]] },
 };
 W.__galleryStates = Object.keys(STATES);
 
 const q = /[?&]state=([^&]*)/.exec(location.search);
 const state = q ? decodeURIComponent(q[1]) : 'home';
 const lq = /[?&]lang=([^&]*)/.exec(location.search);
-const lang = lq ? decodeURIComponent(lq[1]) : 'pl';
+const lang = lq ? decodeURIComponent(lq[1]) : 'en';
 
 // ---- sidebar ----
 const sel = document.getElementById('lang') as HTMLSelectElement;

@@ -46,6 +46,28 @@
   - on every screen change, with DOM / img counts;
   - every 20th key, with the image queue stats.
 
+### 0.5.23 (BUILT, green)
+- **Login:** the Quick Connect buttons are 3 narrow 186 px pills (`btn-n` / `btn-nf` PNG) inside the 640 px card, labels ellipsized. Every fixed-size button class now has `text-overflow: ellipsis`.
+- **Brand:** square brand tile + leaf (brand/logo.svg style) for the header logo, the boot screen (`logo-96`) and the widget icons `public/icon/SMF_{106_87,115_95,85_70,95_78}.png` (→ `dist*/icon/`). `package-widget.mjs` uses them (`WIDGET_ICONS` env), widget name SamsungMapleFin.
+- **TS:** strict + noUnusedLocals/Parameters, noImplicitReturns, noFallthroughCasesInSwitch, noImplicitOverride, exactOptionalPropertyTypes. noUncheckedIndexedAccess is skipped (219 errors).
+- **ESLint** (`eslint.config.mjs`, `npm run lint`, also in build / build:debug):
+  - strictTypeChecked + stylisticTypeChecked;
+  - TV bans: getters/setters, measureText, globalAlpha, Map/Set/Symbol/Reflect, for..of, s/u/y regex flags;
+  - eslint, typescript-eslint and TypeScript 5.9 live in `tools/lint/` (typescript-eslint does not support TS 7).
+- **`check-es3.mjs`:** fails on a statement starting with a regex literal (SM1.6 parser bug).
+- **Glyphs:** `tools/wgl4.mjs` = the TV font reference (WGL4; the real `arial.ttf` is not in the firmware dump). `check-i18n` fails on output characters outside it; ✓ ↻ ▶ ◀ ★ were replaced (PNG check / ◄ ►). 29 languages whose script is outside WGL4 are listed in the picker as "(English)" and fall back to English.
+- **Language:** a picker overlay (`src/ui/picker.ts`, 10 rows, pages, current value marked); the switch is LIVE (`rebuildUi()` + uiGen: every screen and overlay rebuilds its DOM, then reset to home / login / server).
+- **TVMW.GetLanguage() numbers:** mapped via the widget manager's `LANGUAGE_*` enum (WMCommon/Plugin/Define.js; 18 = POL).
+- **Overlays above the focus ring** (z 35-38).
+- **Screen gallery:**
+  - `gallery.html` + `gallery/gallery.ts`: 25 states, fixture XHR, a fake player, the language select;
+  - placeholder images from a vite dev middleware (`/fx/...`);
+  - `npm run gallery:shots` → `gallery/shots/en/*.png` (Playwright-core with the cached Chromium / Chrome; `CHROME` env).
+- **Public-repo cleanup:**
+  - `bench/*.js` base URL relative (`window.__benchBase`);
+  - smoke uses `http://jellyfin.test:8096` + `bridge.test` set by the scenario itself (no `.env.debug` needed);
+  - `smoke-sm16.mjs` reads `SM16_JS` / `SM16_STUBS` / `TV_RUNJS`.
+
 ### 0.5.21 (BUILT, green): release vs debug builds, server screen, no bridge for users
 - **`npm run build` → `dist/` (RELEASE):**
   - no default server, no bridge;

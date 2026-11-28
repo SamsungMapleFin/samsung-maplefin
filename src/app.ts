@@ -37,7 +37,29 @@ export const app = {
   toastTimer: 0 as unknown as ReturnType<typeof setTimeout>,
   clockTimer: 0 as unknown as ReturnType<typeof setInterval>,
   video: false,
+  /** bumped by rebuildUi(): every screen / overlay rebuilds its DOM (live language switch) */
+  uiGen: 0,
 };
+
+export function uiGen(): number {
+  return app.uiGen;
+}
+
+/** throw away the whole DOM (texts are baked into it) and rebuild the chrome; screens rebuild lazily */
+export function rebuildUi(): void {
+  const c = current();
+  if (c) {
+    try {
+      c.leave();
+    } catch (err) {
+      reportError('leave ' + c.name, err);
+    }
+  }
+  app.stack = [];
+  app.uiGen++;
+  app.roots = {};
+  buildChrome();
+}
 
 export function register(s: Screen): void {
   app.screens[s.name] = s;

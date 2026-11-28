@@ -102,6 +102,35 @@ function readEnv(file) {
   return out;
 }
 
+/** dev server only: placeholder images for the screen gallery (/fx/... = fixture "server") */
+function galleryImages() {
+  return {
+    name: 'gallery-images',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || req.url.indexOf('/fx/') !== 0) return next();
+        const u = new URL(req.url, 'http://x');
+        const p = u.searchParams;
+        const w = Number(p.get('fillWidth') || p.get('maxWidth') || p.get('w') || 320);
+        const h = Number(p.get('fillHeight') || p.get('maxHeight') || p.get('h') || 180);
+        if (!/\/Images\/|\/Trickplay\//.test(u.pathname)) {
+          res.statusCode = 404;
+          return res.end();
+        }
+        let hash = 0;
+        for (const c of u.pathname) hash = (hash * 31 + c.charCodeAt(0)) % 360;
+        const label = (/\/Items\/([^/]+)/.exec(u.pathname) || ['', ''])[1] + ' ' + w + 'x' + h;
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+          '<stop offset="0" stop-color="hsl(' + hash + ',45%,35%)"/><stop offset="1" stop-color="hsl(' + ((hash + 60) % 360) + ',45%,18%)"/></linearGradient></defs>' +
+          '<rect width="100%" height="100%" fill="url(#g)"/><text x="50%" y="50%" fill="#fff" fill-opacity="0.6" font-family="Arial" font-size="' + Math.max(9, Math.round(h / 12)) +
+          '" text-anchor="middle">' + label + '</text></svg>');
+      });
+    },
+  };
+}
+
 // `vite build` = RELEASE (dist/: no default server, no bridge, no remote console);
 // `vite build --mode debug` = DEBUG (dist-debug/: + remote console, defaults from .env.debug);
 // `vite` (dev server, desktop emulator) = debug code, but the emulator clears the bridge.
@@ -118,7 +147,7 @@ export default defineConfig(({ command, mode }) => {
     // release: the remote console module is replaced by an empty stub (zero debug code shipped)
     alias: debug ? [] : [{ find: /^\.\/debug-remote$/, replacement: new URL('./src/debug-remote-off.ts', import.meta.url).pathname }],
   },
-  plugins: [es3({ minify: process.env.ES3_MINIFY !== '0' })],
+  plugins: [es3({ minify: process.env.ES3_MINIFY !== '0' }), galleryImages()],
   server: { port: 5180, strictPort: false, host: true },
   css: { transformer: 'postcss' },
   build: {

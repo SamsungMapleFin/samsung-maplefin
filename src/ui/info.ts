@@ -1,21 +1,22 @@
 // Info / settings overlay (blue key D): server, user, device, server plugin, version + settings
 // (stream mode, hardware backdrop, TV keyboard, logout). Focus = class swap of two rows.
-import { app, current, go } from '../app';
+import { app, current, go, rebuildUi, reset, uiGen } from '../app';
 import { openPlayInfo } from './playinfo';
-import { config, STREAM_PREFS } from '../config';
+import { IMG, config, STREAM_PREFS } from '../config';
 import { log, recentLines } from '../debug';
 import { activeMode, streamEnv } from '../jellyfin/stream';
 import type { Key } from '../platform/types';
-import { SUB_METHODS, getStore, saveSettings, setStore, settings } from '../settings';
+import { SUB_METHODS, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
 import { asset, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
-import { LANGS, langName, t, uiLang } from '../i18n';
+import { GLYPHS, LANGS, langName, loadLang, t, uiLang } from '../i18n';
+import { type PickItem, openPicker } from './picker';
 import { logout } from './home';
 
 const PX = 160;
 const PY = 50;
 const SET_Y = 186;
 
-const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, logoutArmed: 0 };
+const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, logoutArmed: 0, uiGen: -1 };
 
 const ITEMS = ['lang', 'subs', 'iv', 'mode', 'server', 'logs', 'logout'];
 
@@ -32,8 +33,7 @@ function langText(): string {
   const v = settings.lang;
   const now = uiLang();
   const name = v === 'auto' ? t('auto') + ' (' + langName(now) + ')' : langName(v);
-  const pending = (v === 'auto' ? settings.langAuto : v) !== now;
-  return t('displayLanguage') + ': ' + name + (pending ? '  \u21bb' : '');
+  return t('displayLanguage') + ': ' + name;
 }
 
 function label(id: string): string {
@@ -60,10 +60,11 @@ function modeText(): string {
 }
 
 function make(): void {
-  if (I.made) return;
+  if (I.made && I.uiGen === uiGen()) return;
+  I.uiGen = uiGen();
   I.made = true;
   const r = mk(byId('app')!, 'info', '', PX, PY, 640, 440);
-  r.style.zIndex = '25';
+  r.style.zIndex = '36'; // above the focus ring (30)
   r.style.visibility = 'hidden';
   I.root = r;
 }
@@ -119,13 +120,28 @@ function persistFlag(k: string, v: boolean): void {
   setStore('flags', JSON.stringify(o));
 }
 
-/** language list for the setting: auto, English, then the shipped languages */
-function cycleLang(d: number): void {
-  const list = ['auto', 'en'].concat(LANGS);
-  const i = list.indexOf(settings.lang);
-  settings.lang = list[(i + d + list.length) % list.length];
-  saveSettings();
-  log('settings', 'lang=' + settings.lang + ' (applies on the next start)');
+/** language picker: Auto (detected) + every shipped language by its native name */
+function pickLanguage(): void {
+  const items: PickItem[] = [{ label: t('auto') + ' (' + langName(settings.langAuto) + ')', value: 'auto' }, { label: 'English', value: 'en' }];
+  const named: PickItem[] = [];
+  for (let i = 0; i < LANGS.length; i++) {
+    const g = GLYPHS[LANGS[i]];
+    // scripts the TV font cannot draw: listed, but they fall back to English
+    named.push({ label: langName(LANGS[i]) + (g !== undefined && g < 90 ? '  (English)' : ''), value: LANGS[i] });
+  }
+  named.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+  openPicker(t('displayLanguage'), items.concat(named), settings.lang, function (v: string) {
+    settings.lang = v;
+    saveSettings();
+    const code = v === 'auto' ? settings.langAuto : v;
+    log('settings', 'lang=' + v + ' -> ' + code + ': switching live');
+    // live switch: load the language file, then rebuild every screen / overlay with the new texts
+    loadLang(code, IMG.b.replace(/img\/$/, ''), function () {
+      if (I.open) toggleInfo();
+      rebuildUi();
+      reset(isLoggedIn() ? 'home' : settings.server ? 'login' : 'server');
+    });
+  });
 }
 
 function activate(): void {
@@ -147,7 +163,8 @@ function activate(): void {
     });
     return;
   } else if (id === 'lang') {
-    cycleLang(1);
+    pickLanguage();
+    return;
   } else if (id === 'mode') {
     const i = STREAM_PREFS.indexOf(settings.streamMode);
     settings.streamMode = STREAM_PREFS[(i + 1) % STREAM_PREFS.length];
@@ -185,9 +202,6 @@ export function infoKey(k: Key): boolean {
       setRow(o);
       setRow(n);
     }
-  } else if ((k === 'left' || k === 'right') && ITEMS[I.idx] === 'lang') {
-    cycleLang(k === 'left' ? -1 : 1);
-    setRow(I.idx);
   } else if (k === 'enter') activate();
   else if (k === 'yellow') {
     const o = I.idx;

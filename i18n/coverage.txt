@@ -1,92 +1,92 @@
-af 47%
-ar 100%
-as 1%
-be-by 100%
-bg-bg 84%
-bn 1%
-bn-bd 28%
-ca 100%
-ch 0%
-cs 100%
-cy 59%
-da 100%
-de 100%
-el 95%
-en-gb 100%
-eo 93%
-es 100%
-es-419 95%
-es-ar 93%
-es-do 1%
-es-mx 100%
-et 100%
-eu 93%
-fa 86%
-fi 100%
-fil 93%
-fo 18%
-fr 100%
-fr-ca 99%
-ga 100%
-gl 63%
-gsw 7%
-gu 1%
-he 100%
-hi-in 20%
-hr 84%
-hu 100%
-hy 9%
-id 100%
-is-is 46%
-it 100%
-ja 100%
-jbo 8%
-ka 18%
-kab 0%
-kk 93%
-kn 1%
-ko 100%
-kw 9%
-ky 0%
-lt-lt 67%
-lv 100%
-mg 1%
-mk 28%
-ml 93%
-mn 12%
-mr 55%
-ms 34%
-mt 3%
-my 25%
-nb 100%
-ne 8%
-nl 100%
-nn 64%
-pa 17%
-pl 100%
-pr 17%
-pt 100%
-pt-br 100%
-pt-pt 100%
-ro 100%
-ru 100%
-si 1%
-sk 100%
-sl-si 93%
-so 0%
-sq 38%
-sr 93%
-sv 100%
-ta 100%
-te 88%
-th 21%
-tr 100%
-ug 1%
-uk 100%
-ur-pk 95%
-uz 41%
-vi 100%
-zh-cn 100%
-zh-hk 72%
-zh-tw 100%
-zu 16%
+af keys 47% glyphs 100%
+ar keys 100% glyphs 19%
+as keys 1% glyphs 13%
+be-by keys 100% glyphs 100%
+bg-bg keys 84% glyphs 100%
+bn keys 1% glyphs 9%
+bn-bd keys 28% glyphs 11%
+ca keys 100% glyphs 100%
+ch keys 0% glyphs 100%
+cs keys 100% glyphs 100%
+cy keys 59% glyphs 100%
+da keys 100% glyphs 100%
+de keys 100% glyphs 100%
+el keys 95% glyphs 100%
+en-gb keys 100% glyphs 100%
+eo keys 93% glyphs 100%
+es keys 100% glyphs 100%
+es-419 keys 95% glyphs 100%
+es-ar keys 93% glyphs 100%
+es-do keys 1% glyphs 100%
+es-mx keys 100% glyphs 100%
+et keys 100% glyphs 100%
+eu keys 93% glyphs 100%
+fa keys 86% glyphs 19%
+fi keys 100% glyphs 100%
+fil keys 93% glyphs 100%
+fo keys 18% glyphs 100%
+fr keys 100% glyphs 100%
+fr-ca keys 99% glyphs 100%
+ga keys 100% glyphs 100%
+gl keys 63% glyphs 100%
+gsw keys 7% glyphs 100%
+gu keys 1% glyphs 10%
+he keys 100% glyphs 19%
+hi-in keys 20% glyphs 13%
+hr keys 84% glyphs 100%
+hu keys 100% glyphs 100%
+hy keys 9% glyphs 38%
+id keys 100% glyphs 100%
+is-is keys 46% glyphs 100%
+it keys 100% glyphs 100%
+ja keys 100% glyphs 7%
+jbo keys 8% glyphs 100%
+ka keys 18% glyphs 4%
+kab keys 0% glyphs 100%
+kk keys 93% glyphs 100%
+kn keys 1% glyphs 5%
+ko keys 100% glyphs 24%
+kw keys 9% glyphs 100%
+ky keys 0% glyphs 100%
+lt-lt keys 67% glyphs 100%
+lv keys 100% glyphs 100%
+mg keys 1% glyphs 100%
+mk keys 28% glyphs 100%
+ml keys 93% glyphs 11%
+mn keys 12% glyphs 87%
+mr keys 55% glyphs 11%
+ms keys 34% glyphs 100%
+mt keys 3% glyphs 100%
+my keys 25% glyphs 3%
+nb keys 100% glyphs 100%
+ne keys 8% glyphs 6%
+nl keys 100% glyphs 100%
+nn keys 64% glyphs 100%
+pa keys 17% glyphs 9%
+pl keys 100% glyphs 100%
+pr keys 17% glyphs 100%
+pt keys 100% glyphs 100%
+pt-br keys 100% glyphs 100%
+pt-pt keys 100% glyphs 100%
+ro keys 100% glyphs 98%
+ru keys 100% glyphs 100%
+si keys 1% glyphs 8%
+sk keys 100% glyphs 100%
+sl-si keys 93% glyphs 100%
+so keys 0% glyphs 100%
+sq keys 38% glyphs 100%
+sr keys 93% glyphs 100%
+sv keys 100% glyphs 100%
+ta keys 100% glyphs 11%
+te keys 88% glyphs 13%
+th keys 21% glyphs 3%
+tr keys 100% glyphs 100%
+ug keys 1% glyphs 7%
+uk keys 100% glyphs 100%
+ur-pk keys 95% glyphs 21%
+uz keys 41% glyphs 100%
+vi keys 100% glyphs 87%
+zh-cn keys 100% glyphs 12%
+zh-hk keys 72% glyphs 19%
+zh-tw keys 100% glyphs 19%
+zu keys 16% glyphs 100%

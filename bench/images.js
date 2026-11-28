@@ -1,7 +1,7 @@
 // Image paint cost on Maple 5.1: toggle visibility of one fullscreen-ish element per test,
 // measure tick latency (layout+paint run before timers). Plus row moves with scaled vs native cards.
 (function () {
-  var U = 'http://192.168.20.102/bench/';
+  var U = window.__benchBase || 'bench/'; // base URL of the bench assets (set __benchBase when injecting remotely)
   var B = window.__bench2 = { res: [], done: false };
   var root = document.createElement('div');
   root.style.position = 'absolute'; root.style.left = '0px'; root.style.top = '0px';

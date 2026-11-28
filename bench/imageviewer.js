@@ -1,7 +1,7 @@
 // Native ImageViewer plugin test: draws images on the video plane (hardware), under the HTML layer.
 // Measures: JS call cost, timer-tick latency (Maple repaint), time to decode-complete event.
 (function () {
-  var U = 'http://192.168.20.102/bench/';
+  var U = window.__benchBase || 'bench/'; // base URL of the bench assets (set __benchBase when injecting remotely)
   var B = window.__iv = { res: [], ev: [], done: false };
   var holder = document.createElement('div');
   holder.innerHTML = '<object id="ivBench" classid="clsid:SAMSUNG-INFOLINK-IMAGEVIEWER" style="position:absolute;left:0px;top:0px;width:960px;height:540px;z-index:1;display:block;"></object>';

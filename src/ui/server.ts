@@ -2,7 +2,7 @@
 // server is saved (and from Settings -> Change Server). Known servers first, then LAN discovery
 // (the TV's /24 subnet, port 8096, /System/Info/Public, 1.5 s timeout, 4 probes in parallel, stops
 // when the user picks one), or manual entry on the on-screen keyboard. All texts: jellyfin-web keys.
-import { app, hideBackdrop, reset, screenRoot, setHeaderTitle, type Screen } from '../app';
+import { app, hideBackdrop, reset, screenRoot, setHeaderTitle, type Screen, uiGen } from '../app';
 import { log } from '../debug';
 import { t } from '../i18n';
 import { request } from '../net';
@@ -25,6 +25,8 @@ const PROBE_PARALLEL = 4;
 const PROBE_TIMEOUT_MS = 1500;
 
 const SV = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   active: false,
   root: null as HTMLElement | null,
   list: [] as Found[],
@@ -59,7 +61,8 @@ export function normalizeServer(raw: string): string {
 }
 
 function ensureRoot(): void {
-  if (SV.root) return;
+  if (SV.root && SV.uiGen === uiGen()) return;
+  SV.uiGen = uiGen();
   const r = screenRoot('server');
   r.innerHTML =
     div('t c s28 b c1', 0, 64, 960, 34, esc(t('selectServer'))) +
@@ -85,7 +88,7 @@ function renderList(): void {
     const f = SV.list[i];
     const sel = SV.area === 'list' && i === SV.idx;
     h += '<div class="' + (sel ? 'srowf' : 'srow') + '" style="left:' + LIST_X + 'px;top:' + (i - SV.first) * ROW_STEP + 'px;width:560px;height:36px">' +
-      '<div class="t" style="left:16px;top:0px;width:530px;height:36px">' + esc(rowText(f)) + (f.url === settings.server ? '  ✓' : '') + '</div></div>';
+      '<div class="t" style="left:16px;top:0px;width:530px;height:36px">' + esc(rowText(f)) + (f.url === settings.server ? '  *' : '') + '</div></div>';
   }
   if (!n) h = div('t c s15 c2', 0, 40, 960, 20, SV.total && SV.done >= SV.total ? esc(t('noServers')) : '');
   setHtml(byId('sv-list'), h);

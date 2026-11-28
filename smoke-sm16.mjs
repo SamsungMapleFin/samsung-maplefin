@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
-const JS = '/home/lte/hobby/samsung/toolchain/sm16/js';
-const STUBS = '/home/lte/hobby/samsung/toolchain/sm16/stubs.js';
+const JS = process.env.SM16_JS || '/home/lte/hobby/samsung/toolchain/sm16/js'; // local fallback
+const STUBS = process.env.SM16_STUBS || '/home/lte/hobby/samsung/toolchain/sm16/stubs.js';
 // (relative paths below resolve against the app dir for both engines)
 // usage: node smoke-sm16.mjs [distDir=dist] [--load-only]
 const DIST = (process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'dist').replace(/\/$/, '') + '/';
@@ -37,7 +37,7 @@ const b = LOAD_ONLY ? true : run('boot scenario ' + DIST, ['-e', PRE, '-f', STUB
 
 // same two runs in the TV's exact JS engine (libJs.so from the C650 firmware under qemu-arm),
 // skipped when the emulator environment is not available
-const RUNJS = '/home/lte/hobby/samsung/emu/run-js.sh';
+const RUNJS = process.env.TV_RUNJS || '/home/lte/hobby/samsung/emu/run-js.sh';
 let c = true;
 let d = true;
 let hasQemu = false;

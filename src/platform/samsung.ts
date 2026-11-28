@@ -3,7 +3,7 @@
 // Everything is created in createSamsung()/ready(), never at bundle load (SM1.6 smoke test).
 import { config } from '../config';
 import { crumb, log } from '../debug';
-import { t } from '../i18n';
+import { pickLang, t } from '../i18n';
 import type { Backdrop, Key, Platform, Player, PlayerEvents, Storage, TextInputOpts } from './types';
 
  
@@ -662,7 +662,7 @@ export const samsung: Platform = {
     } catch (e) {
       out.push('TVMW EXC ' + e);
     }
-    log('lang', 'raw: ' + (out.join(', ') || 'none'));
+    log('lang', 'raw: ' + (out.join(', ') || 'none') + (tv ? ' -> TV menu language ' + tv + ' = ' + pickLang(tv) : ''));
     const m2 = /^url (.*)$/.exec(out[0] || '');
     return m2 ? m2[1] : tv;
   },

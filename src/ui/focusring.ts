@@ -6,8 +6,11 @@ import { IMG } from '../config';
 // The horizontal bars carry the accent gradient (#00a4dc -> #aa5cc3) as pre-rendered PNGs at their
 // exact width (gen-assets.mjs RING_WIDTHS); the vertical bars are the two end colours.
 import { esc } from '../util';
+import { uiGen } from '../app';
 
 const R = {
+  /** UI generation the DOM was built for (language switch rebuilds everything) */
+  uiGen: -1,
   bars: [] as HTMLElement[],
   cap1: null as HTMLElement | null,
   cap2: null as HTMLElement | null,
@@ -42,7 +45,8 @@ function el(z: number): HTMLElement {
 }
 
 function make(): void {
-  if (R.made) return;
+  if (R.made && R.uiGen === uiGen()) return;
+  R.uiGen = uiGen();
   R.made = true;
   for (let i = 0; i < 4; i++) {
     const b = el(30);

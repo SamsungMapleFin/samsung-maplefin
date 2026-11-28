@@ -1,6 +1,6 @@
 // Does an opaque page background make repaints cheaper? Text cost? Canvas blit vs <img> swap?
 (function () {
-  var U = 'http://192.168.20.102/bench/';
+  var U = window.__benchBase || 'bench/'; // base URL of the bench assets (set __benchBase when injecting remotely)
   var B = window.__cmp = { res: [], done: false };
   var app = document.getElementById('app');
   B.appVis = app ? app.style.visibility : '';
