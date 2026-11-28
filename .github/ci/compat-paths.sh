@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI helper: provide the SpiderMonkey 1.6 shell + stubs and the widget icons to the build scripts.
+# CI helper: provide the SpiderMonkey 1.6 shell + stubs to the build scripts.
 #
 # The build scripts read SM16_JS / SM16_STUBS / WIDGET_ICONS when they support them (exported to
 # $GITHUB_ENV below). Older versions of smoke-sm16.mjs / package-widget.mjs use fixed developer-machine
@@ -14,7 +14,6 @@ cp "$ROOT/.github/ci/sm16-stubs.js" "$SM16_DIR/stubs.js"
 {
   echo "SM16_JS=$SM16_DIR/js"
   echo "SM16_STUBS=$SM16_DIR/stubs.js"
-  echo "WIDGET_ICONS=$ROOT/debug-shell/icon"
   [ -z "$TV_DIR" ] || echo "TV_RUNJS=$TV_DIR/run-js.sh"
 } >> "${GITHUB_ENV:-/dev/null}"
 
@@ -31,5 +30,4 @@ lit() { # first single-quoted absolute path assigned to `const <name> =` in <fil
 }
 link "$SM16_DIR/js" "$(lit smoke-sm16.mjs JS)"
 link "$SM16_DIR/stubs.js" "$(lit smoke-sm16.mjs STUBS)"
-link "$ROOT/debug-shell/icon" "$(lit package-widget.mjs ICONS)"
 [ -z "$TV_DIR" ] || link "$TV_DIR/run-js.sh" "$(lit smoke-sm16.mjs RUNJS)"
