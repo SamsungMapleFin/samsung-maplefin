@@ -2,6 +2,7 @@
 // edited with the TV's native IME (textinput.ts) or the on-screen keyboard fallback.
 import { t } from '../i18n';
 import { clampHtml } from './text';
+import { pluginHint } from './hint';
 import { type AuthResult, api, errStatus } from '../jellyfin/api';
 import { detectPlugin } from '../jellyfin/stream';
 import { loadUserPrefs } from '../jellyfin/tracks';
@@ -202,7 +203,7 @@ function onAuth(r: AuthResult): void {
   saveSettings();
   log('login', 'ok user=' + r.User.Name);
   stopPolling();
-  detectPlugin();
+  detectPlugin().then(pluginHint, () => {});
   loadUserPrefs();
   reset('home');
 }

@@ -5,7 +5,7 @@
 import { defineConfig } from 'vite';
 import { transformAsync } from '@babel/core';
 import { minify } from 'terser';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -102,8 +102,12 @@ function readEnv(file) {
   return out;
 }
 
-/** dev server only: placeholder images for the screen gallery (/fx/... = fixture "server") */
+/**
+ * dev server only: images of the screen gallery's fixture "server" (/fx/...): open-movie posters and
+ * stills from gallery/media (CREDITS.md), pre-sized to what the app requests
+ */
 function galleryImages() {
+  const dir = new URL('./gallery/media/', import.meta.url).pathname;
   return {
     name: 'gallery-images',
     apply: 'serve',
@@ -112,20 +116,35 @@ function galleryImages() {
         if (!req.url || req.url.indexOf('/fx/') !== 0) return next();
         const u = new URL(req.url, 'http://x');
         const p = u.searchParams;
-        const w = Number(p.get('fillWidth') || p.get('maxWidth') || p.get('w') || 320);
-        const h = Number(p.get('fillHeight') || p.get('maxHeight') || p.get('h') || 180);
-        if (!/\/Images\/|\/Trickplay\//.test(u.pathname)) {
+        const idx = JSON.parse(readFileSync(dir + 'index.json', 'utf8'));
+        let w = Number(p.get('fillWidth') || p.get('w') || 320);
+        let h = Number(p.get('fillHeight') || p.get('h') || 146);
+        let m = /\/Items\/([^/]+)\/Images\/([A-Za-z]+)/.exec(u.pathname);
+        let id = m ? m[1] : '';
+        const type = m ? m[2] : 'Trickplay';
+        if (!m) {
+          m = /\/Trickplay\/([^/]+)\//.exec(u.pathname);
+          id = m ? m[1] : '';
+        }
+        const e = idx[id];
+        if (!e || type === 'Logo') {
           res.statusCode = 404;
           return res.end();
         }
-        let hash = 0;
-        for (const c of u.pathname) hash = (hash * 31 + c.charCodeAt(0)) % 360;
-        const label = (/\/Items\/([^/]+)/.exec(u.pathname) || ['', ''])[1] + ' ' + w + 'x' + h;
-        res.setHeader('Content-Type', 'image/svg+xml');
-        res.end('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-          '<stop offset="0" stop-color="hsl(' + hash + ',45%,35%)"/><stop offset="1" stop-color="hsl(' + ((hash + 60) % 360) + ',45%,18%)"/></linearGradient></defs>' +
-          '<rect width="100%" height="100%" fill="url(#g)"/><text x="50%" y="50%" fill="#fff" fill-opacity="0.6" font-family="Arial" font-size="' + Math.max(9, Math.round(h / 12)) +
-          '" text-anchor="middle">' + label + '</text></svg>');
+        const key = type === 'Backdrop' ? e.backdrop || e.still : h > w && e.poster ? e.poster : e.still || e.poster;
+        let file = dir + key + '-' + w + 'x' + h + '.jpg';
+        if (!existsSync(file)) {
+          // nearest pre-sized variant of the same image
+          const all = readdirSync(dir).filter((f) => f.indexOf(key + '-') === 0);
+          all.sort((a, b) => Math.abs(parseInt(a.split('-').pop()) - w) - Math.abs(parseInt(b.split('-').pop()) - w));
+          if (!all.length) {
+            res.statusCode = 404;
+            return res.end();
+          }
+          file = dir + all[0];
+        }
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.end(readFileSync(file));
       });
     },
   };

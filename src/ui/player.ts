@@ -162,6 +162,12 @@ function titles(): [string, string] {
 function ensureRoot(): void {
   if (P.root && P.uiGen === uiGen()) return;
   P.uiGen = uiGen();
+  // the thumbnail pool keeps element references: drop them with the old DOM
+  TH.made = false;
+  TH.slots = [];
+  TH.boxSet = false;
+  TH.shown = -1;
+  TH.wanted = -1;
   const r = screenRoot('player');
   r.innerHTML =
     '<div id="p-sub" style="left:60px;top:440px;width:840px;height:72px;z-index:3"><div id="p-subt" class="sub" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"></div></div>' +

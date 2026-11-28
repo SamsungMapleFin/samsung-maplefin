@@ -3,41 +3,42 @@
 // /fx/img/<id>.svg?w=&h= (vite plugin in vite.config.mjs draws a coloured placeholder of the
 // requested size), so layouts show real image boxes without a server.
 
+// Blender Foundation / Blender Studio open movies (images: gallery/media, see CREDITS.md);
+// overviews written for the gallery
 const MOVIES = [
-  ['m1', 'The Long Journey Across the Mountains', 2024, 7.4, 'PG-13', 'Drama', 'Adventure'],
-  ['m2', 'Short', 2019, 6.1, '', 'Comedy', ''],
-  ['m3', 'A Story With a Very Long Title That Does Not Fit Into One Line', 2021, 8.2, 'R', 'Sci-Fi', 'Thriller'],
-  ['m4', 'Night', 2010, 5.5, 'R', 'Horror', ''],
-  ['m5', 'Summer', 2022, 7.0, '', 'Romance', ''],
-  ['m6', 'Winter', 2023, 6.8, '', 'Drama', ''],
-  ['m7', 'Spring', 2018, 6.0, '', 'Family', ''],
-  ['m8', 'Autumn', 2017, 7.9, '', 'Crime', ''],
+  ['m1', 'Big Buck Bunny', 2008, 10, 7.3, 'G', 'Animation', 'Comedy', 'A large and lovable rabbit enjoys a quiet day in the forest until three rodents decide to make it miserable. Time for a little revenge.'],
+  ['m2', 'Sintel', 2010, 15, 7.6, 'PG-13', 'Animation', 'Fantasy', 'A lonely young woman searches the wild lands for the baby dragon she once rescued and raised, and learns what the journey has cost her.'],
+  ['m3', 'Tears of Steel', 2012, 12, 6.0, 'PG-13', 'Sci-Fi', 'Action', 'In a future Amsterdam a group of scientists stages a desperate experiment to save the world from robots, and an old love story.'],
+  ['m4', 'Elephants Dream', 2006, 11, 6.5, 'PG', 'Animation', 'Sci-Fi', 'Two strange characters explore a vast, surreal machine. One of them believes he built it; the other is not so sure.'],
+  ['m5', 'Cosmos Laundromat', 2015, 12, 7.5, 'PG-13', 'Animation', 'Fantasy', 'On a desolate island a suicidal sheep meets a mysterious salesman who offers him the gift of a lifetime, or several.'],
+  ['m6', 'Spring', 2019, 8, 7.4, 'G', 'Animation', 'Fantasy', 'A shepherd girl and her dog face ancient spirits to bring back the cycle of life to their snowy mountain home.'],
+  ['m7', 'Sprite Fright', 2021, 29, 7.2, 'PG-13', 'Animation', 'Horror', 'A group of rowdy teenagers on a camping trip find out that the cute little forest sprites are not as friendly as they look.'],
+  ['m8', 'Coffee Run', 2020, 3, 7.0, 'G', 'Animation', 'Drama', 'Fueled by caffeine, a young woman runs through the bittersweet memories of her past life.'],
 ] as const;
 
 function movie(i: number) {
   const m = MOVIES[i % MOVIES.length];
   return {
-    Id: m[0] + (i >= MOVIES.length ? '_' + i : ''),
+    Id: m[0],
     Name: m[1],
     Type: 'Movie',
     ProductionYear: m[2],
-    CommunityRating: m[3],
-    OfficialRating: m[4] || undefined,
-    Genres: [m[5], m[6]].filter(Boolean),
-    RunTimeTicks: (85 + i * 7) * 60 * 10000000,
-    Overview:
-      'A group of friends sets out on a journey that will change their lives. On the way they uncover secrets of the past, and every new day brings new challenges and unanswered questions.',
+    CommunityRating: m[4],
+    OfficialRating: m[5],
+    Genres: [m[6], m[7]],
+    RunTimeTicks: m[3] * 60 * 10000000,
+    Overview: m[8],
     ImageTags: { Primary: 'p' },
     BackdropImageTags: ['b'],
-    UserData: i === 0 ? { PlaybackPositionTicks: 3300000000, PlayedPercentage: 35 } : i === 2 ? { Played: true } : {},
+    UserData: i === 1 || i === 6 ? { PlaybackPositionTicks: 2400000000, PlayedPercentage: 35 } : i === 0 ? { Played: true } : {},
     MediaSources: [
       {
         Id: 'ms' + i,
         Container: 'mkv',
         MediaStreams: [
-          { Index: 0, Type: 'Video', Codec: 'h264' },
-          { Index: 1, Type: 'Audio', Language: 'eng', DisplayTitle: 'English AC3 5.1' },
-          { Index: 2, Type: 'Audio', Language: 'ger', DisplayTitle: 'Deutsch AAC' },
+          { Index: 0, Type: 'Video', Codec: 'h264', Profile: 'High', Level: 41, Width: 1920, Height: 818, RealFrameRate: 24, BitRate: 7400000, BitDepth: 8, VideoRange: 'SDR' },
+          { Index: 1, Type: 'Audio', Codec: 'ac3', Channels: 6, ChannelLayout: '5.1', BitRate: 448000, Language: 'eng', DisplayTitle: 'English AC3 5.1' },
+          { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 2, ChannelLayout: 'stereo', BitRate: 192000, Language: 'ger', DisplayTitle: 'Deutsch AAC' },
           { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', IsTextSubtitleStream: true, DisplayTitle: 'English SRT' },
           { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', Language: 'ger', IsTextSubtitleStream: false, DisplayTitle: 'Deutsch PGS' },
         ],
@@ -46,35 +47,37 @@ function movie(i: number) {
   };
 }
 
+const EPISODES = ['Morning Rush', 'The Bridge Over the Canal at the End of the World', 'Wedding Day', 'The Chase', 'Machine Room', 'Laundromat', 'Forest Walk', 'Spring Thaw'];
+
 function episode(n: number, season: number) {
   return {
     Id: 'e' + season + '_' + n,
-    Name: n === 2 ? 'An Episode With a Very Long Title That Has to Be Cut With an Ellipsis' : 'Episode ' + n,
+    Name: EPISODES[(n - 1) % EPISODES.length],
     Type: 'Episode',
-    SeriesName: 'Test Series',
+    SeriesName: 'Blender Studio Shorts',
     SeriesId: 's1',
     IndexNumber: n,
     ParentIndexNumber: season,
-    RunTimeTicks: 2700000000 * 6,
+    RunTimeTicks: (6 + n) * 60 * 10000000,
     ImageTags: { Primary: 't' },
     ParentBackdropItemId: 's1',
     ParentBackdropImageTags: ['b'],
     SeriesPrimaryImageTag: 'sp',
-    Overview: 'Description of episode ' + n + '.',
+    Overview: 'Episode ' + n + ' of the collection: a short film from the Blender Studio archive, restored and remastered.',
     UserData: n === 1 ? { Played: true } : n === 2 ? { PlaybackPositionTicks: 6000000000, PlayedPercentage: 40 } : {},
   };
 }
 
 const SERIES = {
   Id: 's1',
-  Name: 'Test Series',
+  Name: 'Blender Studio Shorts',
   Type: 'Series',
   ProductionYear: 2022,
   ChildCount: 3,
   CommunityRating: 8.5,
-  OfficialRating: 'TV-MA',
-  Genres: ['Animation', 'Sci-Fi'],
-  Overview: 'In a dystopian city where cybernetic body modifications are the norm, a talented street kid wants to become a mercenary.',
+  OfficialRating: 'TV-PG',
+  Genres: ['Animation', 'Documentary'],
+  Overview: 'A collection of short films, experiments and making-of stories from the Blender Studio, one open movie at a time.',
   ImageTags: { Primary: 'p' },
   BackdropImageTags: ['b'],
   UserData: { UnplayedItemCount: 7 },
@@ -83,12 +86,12 @@ const SERIES = {
 export function fixture(method: string, url: string): { status: number; body: string } {
   const u = url.replace(/^https?:\/\/[^/]+(\/fx)?/, '');
   const j = (o: unknown) => ({ status: 200, body: JSON.stringify(o) });
-  if (/\/System\/Info\/Public/.test(u)) return j({ ServerName: 'Gallery', Version: '10.11.0', ProductName: 'Jellyfin Server' });
+  if (/\/System\/Info\/Public/.test(u)) return j({ ServerName: 'Living Room', Version: '10.11.0', ProductName: 'Jellyfin Server' });
   if (/\/QuickConnect\/Enabled/.test(u)) return { status: 200, body: 'true' };
   if (/\/QuickConnect\/Initiate/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
   if (/\/QuickConnect\/Connect/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
   if (/\/(SamsungMapleFin|JellyCast)\/Info/.test(u)) return j({ Name: 'SamsungMapleFin', Version: '0.2.1.0', Features: ['start-sec', 'trickplay-thumb'] });
-  if (/\/UserItems\/Resume/.test(u)) return j({ Items: [episode(2, 1), movie(0), episode(3, 2), movie(5)], TotalRecordCount: 4 });
+  if (/\/UserItems\/Resume/.test(u)) return j({ Items: [movie(1), episode(2, 1), movie(6), episode(3, 2)], TotalRecordCount: 4 });
   if (/\/UserViews/.test(u))
     return j({
       Items: [
@@ -99,7 +102,8 @@ export function fixture(method: string, url: string): { status: number; body: st
     });
   if (/\/Items\/Latest/.test(u)) {
     const out = [];
-    for (let i = 0; i < 9; i++) out.push(i === 1 ? SERIES : movie(i));
+    for (let i = 0; i < 8; i++) out.push(movie(i));
+    out.splice(2, 0, SERIES);
     return j(out);
   }
   if (/\/Shows\/s1\/Seasons/.test(u)) return j({ Items: [1, 2, 3].map((s) => ({ Id: 'season' + s, Name: 'Season ' + s, Type: 'Season', IndexNumber: s, UserData: s === 1 ? { Played: true } : {} })), TotalRecordCount: 3 });
@@ -121,17 +125,19 @@ export function fixture(method: string, url: string): { status: number; body: st
   }
   if (/\/Items\?.*searchTerm=/.test(u)) {
     const out = [];
-    for (let i = 0; i < 10; i++) out.push(i % 3 === 1 ? episode(i, 1) : movie(i));
+    for (let i = 0; i < 8; i++) out.push(movie(i));
+    out.push(episode(2, 1), episode(5, 2));
     return j({ Items: out, TotalRecordCount: out.length });
   }
   if (/\/Items\?/.test(u)) {
     const out = [];
-    for (let i = 0; i < 42; i++) out.push(movie(i));
-    return j({ Items: out, TotalRecordCount: 130 });
+    for (let i = 0; i < 8; i++) out.push(movie(i));
+    out.push(SERIES);
+    return j({ Items: out, TotalRecordCount: out.length });
   }
   if (/\/Users\/[^/?]+$/.test(u)) return j({ Configuration: { AudioLanguagePreference: 'eng', SubtitleLanguagePreference: 'eng', SubtitleMode: 'Always' } });
   if (/PlaybackInfo/.test(u))
-    return j({ PlaySessionId: 'ps', MediaSources: [Object.assign(movie(0).MediaSources[0], { SupportsDirectPlay: true, Path: '/x.mp4', Container: 'mp4' })] });
+    return j({ PlaySessionId: 'ps', MediaSources: [Object.assign(movie(1).MediaSources[0], { SupportsDirectPlay: true, Path: '/x.mp4', Container: 'mp4', Bitrate: 7900000 })] });
   if (/Stream\.vtt/.test(u)) return { status: 200, body: 'WEBVTT\n\n00:00:00.000 --> 10:00:00.000\nAn example subtitle in two lines,\n<i>the second one in italics</i>\n' };
   if (/\/Sessions/.test(u)) return j([{ TranscodingInfo: { IsVideoDirect: true, IsAudioDirect: false, AudioCodec: 'aac', Bitrate: 8200000 } }]);
   void method;

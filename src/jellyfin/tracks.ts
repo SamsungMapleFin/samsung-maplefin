@@ -80,7 +80,8 @@ export function shortLabel(s: MediaStream | null): string {
   if (!s) return t('off');
   const l = (s.Language || '').toLowerCase();
   const code = l ? pickLang(l) : '';
-  const name = code && code !== 'en' ? langName(code) : l === 'eng' || l === 'en' ? 'English' : s.Language ? s.Language.toUpperCase() : trackLabel(s);
+  const english = l === 'eng' || l === 'en';
+  const name = english ? 'English' : code && code.split('-')[0] !== 'en' ? langName(code) : s.Language ? s.Language.toUpperCase() : trackLabel(s);
   return name + (s.IsForced ? ' (' + t('forced') + ')' : '');
 }
 

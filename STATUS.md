@@ -46,6 +46,26 @@
   - on every screen change, with DOM / img counts;
   - every 20th key, with the image queue stats.
 
+### 0.5.25 (BUILT, green): self-update shell, gallery with open movies
+- **Self-update** (docs/self-update.md):
+  - the release `index.html` loads `shell.js` (`shell/shell.js`, hand-written ES3, ~6 KB);
+  - it runs the bundled `app.js` or a newer copy from `{server}/SamsungMapleFin/App/` (manifest.json, 3 s timeout, `minShell`, `bad` list in update.json for versions that never reported "booted");
+  - the app calls `SamsungMapleFinShell.booted()` after 20 s;
+  - `tools/manifest.mjs` writes `dist*/manifest.json` + the stamped `shell.js`;
+  - smoke: `smoke/shell.js` (no server / newer remote / crash → bad / minShell).
+- **One-time hint** after login when the server plugin is missing (own string `pluginHint` + the repository URL).
+- **Server screen:**
+  - the example is `http://192.168.1.10:8096` (the jellyfin-web https help text is gone);
+  - the prefill is `http://<TV subnet>.`; https input → own string `httpsUnsupported`;
+  - discovery: host names (jellyfin, jellyfin.lan, jellyfin.home, jellyfin.localdomain, media, nas) on 8096 + 8920, then the TV's neighbours and the typical ranges (.1-30, .100-130, .200-254), then the rest, then 8920 on the typical ones; progress n / total.
+- **Language picker:** live switch; the player's thumbnail pool is reset on a UI rebuild (other DOM singletons checked: they look elements up by id or rebuild per uiGen).
+- **Deterministic smoke check** for the backdrop serialization (no real-clock dependency).
+- **Gallery:**
+  - Blender open movies (posters / stills from Wikimedia Commons, CC BY 2.5 / 3.0 / 4.0, `gallery/media/CREDITS.md`) at the exact requested sizes, served by the dev middleware;
+  - English metadata;
+  - the shots use the neutral server `http://jellyfin.local:8096` (Playwright route).
+- **Track buttons** show "English" for eng (no "EN-GB").
+
 ### 0.5.23 (BUILT, green)
 - **Login:** the Quick Connect buttons are 3 narrow 186 px pills (`btn-n` / `btn-nf` PNG) inside the 640 px card, labels ellipsized. Every fixed-size button class now has `text-overflow: ellipsis`.
 - **Brand:** square brand tile + leaf (brand/logo.svg style) for the header logo, the boot screen (`logo-96`) and the widget icons `public/icon/SMF_{106_87,115_95,85_70,95_78}.png` (→ `dist*/icon/`). `package-widget.mjs` uses them (`WIDGET_ICONS` env), widget name SamsungMapleFin.

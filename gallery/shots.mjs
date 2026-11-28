@@ -15,6 +15,12 @@ await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 const page = await browser.newPage({ viewport: { width: 1240, height: 640 } });
+// public screenshots show a neutral server address: route it to the dev server's fixture server
+const SERVER = 'http://jellyfin.local:8096';
+await page.route(SERVER + '/**', async (route) => {
+  const r = await fetch(base + '/fx' + route.request().url().slice(SERVER.length));
+  await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+});
 await page.goto(base + '/gallery.html?state=home');
 await page.waitForFunction(() => window.__galleryStates && window.__galleryStates.length);
 const states = await page.evaluate(() => window.__galleryStates);
@@ -22,7 +28,7 @@ let n = 0;
 for (const lang of langs) {
   mkdirSync('gallery/shots/' + lang, { recursive: true });
   for (const st of states) {
-    await page.goto(base + '/gallery.html?state=' + st + '&lang=' + lang);
+    await page.goto(base + '/gallery.html?state=' + st + '&lang=' + lang + '&server=' + encodeURIComponent(SERVER));
     try {
       await page.waitForFunction(() => window.__galleryReady === true, null, { timeout: 15000 });
     } catch (e) {

@@ -16,6 +16,7 @@ import { detectPlugin, streamEnv } from './jellyfin/stream';
 import { infoKey, infoOpen, toggleInfo } from './ui/info';
 import { searchScreen } from './ui/search';
 import { serverScreen } from './ui/server';
+import { pluginHint } from './ui/hint';
 import { oskKey, oskOpen } from './ui/osk';
 import { playInfoKey, playInfoOpen } from './ui/playinfo';
 import { pickerKey, pickerOpen } from './ui/picker';
@@ -317,7 +318,7 @@ function continueBoot(): void {
   log('start', 'quiet period over, starting UI (' + flagsText() + ')');
   if (!settings.server) reset('server'); // first run: no server is built in
   else if (isLoggedIn()) {
-    detectPlugin();
+    detectPlugin().then(pluginHint, () => {});
     loadUserPrefs();
     reset('home');
   } else reset('login');
@@ -384,6 +385,11 @@ export function boot(platform: Platform): void {
   startRemote(); // debug build only (release: empty stub)
   log('start', config.clientName + ' ' + config.version + ' on ' + platform.name + ' ' + navigator.userAgent + ' | assets ' + IMG.b + ' | ' + flagsText());
   showBoot();
+  // self-update shell (release widget): a remote app version that runs this long is "good"
+  setTimeout(function () {
+    const sh = (window as unknown as { SamsungMapleFinShell?: { booted?: () => void } }).SamsungMapleFinShell;
+    if (sh && sh.booted) sh.booted();
+  }, 20000);
   if (config.heartbeatMs > 0) BOOT.hb = setInterval(heartbeat, config.heartbeatMs);
   // quiet start: only the debug console + heartbeat run, so a crash can be attached to / watched
   // UI language (TV / setting) before the first screen; continue when both are done

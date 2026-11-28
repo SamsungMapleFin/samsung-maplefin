@@ -22,7 +22,7 @@ export const DEBUG_BUILD = __DEBUG__;
 
 export const config = {
   clientName: 'SamsungMapleFin',
-  version: '0.5.24',
+  version: '0.5.25',
   /** native Jump only after Play() + this (and >= 3 time updates): an early JumpForward reset the TV */
   jumpSafeMs: 5000,
   /** Stop()/restart no sooner than this after Play() */

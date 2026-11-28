@@ -69,7 +69,6 @@
   "addServer": "ButtonAddServer",
   "changeServer": "ButtonChangeServer",
   "serverHost": "LabelServerHost",
-  "serverHostHelp": "LabelServerHostHelp",
   "networkDiscovery": "HeaderAutoDiscovery",
   "connect": "Connect",
   "connectionFailure": "HeaderConnectionFailure",

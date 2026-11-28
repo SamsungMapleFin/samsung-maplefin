@@ -3,7 +3,7 @@
 // touched (small repaints). Closed with RETURN / OK / INFO.
 import { app, uiGen } from '../app';
 import type { Key } from '../platform/types';
-import { asset, byId, div, esc, mk, setHtml, vis } from './dom';
+import { asset, byId, esc, mk, setHtml, vis } from './dom';
 
 const ROWS = 20;
 const ROW_H = 19;
@@ -39,7 +39,6 @@ function make(): void {
     h += '<div id="pi-k' + i + '" class="t s12 c2" style="left:28px;top:' + (48 + i * ROW_H) + 'px;width:170px;height:17px"></div>';
     h += '<div id="pi-v' + i + '" class="t s12 c1" style="left:200px;top:' + (48 + i * ROW_H) + 'px;width:412px;height:17px"></div>';
   }
-  h += div('t s12 c3', 28, 432 - 22, 580, 16, 'RETURN zamknij');
   r.innerHTML = h;
   PI.root = r;
 }

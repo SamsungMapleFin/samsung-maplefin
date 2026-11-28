@@ -69,6 +69,13 @@ function make(): void {
   I.root = r;
 }
 
+/** " (server)" when the self-update shell runs the copy from the server plugin */
+function shellSource(): string {
+  const sh = (window as unknown as { SamsungMapleFinShell?: { source?: string; bundled?: string } }).SamsungMapleFinShell;
+  if (!sh || !sh.source) return '';
+  return sh.source === 'server' ? '  (' + t('server') + '; widget ' + (sh.bundled || '?') + ')' : '';
+}
+
 function render(): void {
   const plugin = streamEnv.plugin === null ? '?' : streamEnv.plugin ? t('yes') : t('no');
   const rows: [string, string][] = [
@@ -76,7 +83,7 @@ function render(): void {
     [t('user'), settings.userName || '-'],
     ['Device ID', settings.deviceId],
     [t('plugins') + ': SamsungMapleFin', plugin + (streamEnv.plugin ? ' (' + streamEnv.pluginBase + ')' : '')],
-    [t('version'), config.clientName + ' ' + config.version],
+    [t('version'), config.clientName + ' ' + config.version + shellSource()],
   ];
   let h = asset('panel', 0, 0, 640, 440) + div('t s22 b c1', 40, 24, 560, 28, esc(t('settings')));
   for (let i = 0; i < rows.length; i++) {

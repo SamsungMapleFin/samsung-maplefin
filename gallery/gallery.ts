@@ -5,7 +5,9 @@
 import '../src/ui/app.css';
 import { config } from '../src/config';
 import { boot, debugCommand, keyEvent } from '../src/main';
-import { app, toast } from '../src/app';
+import { app, go, toast } from '../src/app';
+
+const MOVIES_VIEW = { Id: 'v1', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies' };
 import { emulator } from '../src/platform/emulator';
 import type { Player, PlayerEvents } from '../src/platform/types';
 import { LANGS } from '../src/i18n';
@@ -34,20 +36,20 @@ const STATES: { [name: string]: { login: boolean; steps: Step[] } } = {
   home: { login: true, steps: [] },
   'home-header-bar': { login: true, steps: keys('up') },
   'home-latest-row': { login: true, steps: keys('down', 'down') },
-  library: { login: true, steps: [[200, () => debugCommand({ cmd: 'navigate', text: 'library:v1' })]] },
-  'library-page-2': { login: true, steps: [[200, () => debugCommand({ cmd: 'navigate', text: 'library:v1' })] as Step].concat(keys('ff')) },
-  'details-movie': { login: true, steps: [[200, nav('details:m1')]] },
-  'details-movie-tracks': { login: true, steps: [[200, nav('details:m1')] as Step].concat(keys('down', 'enter')) },
+  library: { login: true, steps: [[200, () => go('library', { view: MOVIES_VIEW })]] },
+  'library-page-2': { login: true, steps: [[200, () => go('library', { view: MOVIES_VIEW })] as Step].concat(keys('down')) },
+  'details-movie': { login: true, steps: [[200, nav('details:m2')]] },
+  'details-movie-tracks': { login: true, steps: [[200, nav('details:m2')] as Step].concat(keys('down', 'enter')) },
   'details-series': { login: true, steps: [[200, nav('details:s1')]] },
   'details-series-episodes': { login: true, steps: [[200, nav('details:s1')] as Step].concat(keys('down', 'down')) },
   'details-episode': { login: true, steps: [[200, nav('details:e1_2')]] },
   'search-osk': { login: true, steps: [[200, nav('search')]] },
   'search-results': { login: true, steps: [[200, nav('search')] as Step].concat(keys('enter', 'enter', 'down', 'down', 'down', 'down', 'right', 'right', 'right', 'right', 'enter')) },
-  'player-osd': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('info')]] },
-  'player-seek-preview': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('right')], [150, k('right')], [150, k('right')], [600, () => {}]] },
-  'player-osd-buttons': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('info')], [200, k('down')]] },
-  'player-track-menu': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('green')]] },
-  'player-info-panel': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm1', start: 330 })], [900, k('info')], [200, k('down')], [200, k('right')], [200, k('enter')]] },
+  'player-osd': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [900, k('info')]] },
+  'player-seek-preview': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [900, k('right')], [150, k('right')], [150, k('right')], [600, () => {}]] },
+  'player-osd-buttons': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [900, k('info')], [200, k('down')]] },
+  'player-track-menu': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [900, k('green')]] },
+  'player-info-panel': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [900, k('info')], [200, k('down')], [200, k('right')], [200, k('enter')]] },
   settings: { login: true, steps: [[300, k('blue')]] },
   logs: { login: true, steps: [[300, k('blue')], [200, k('up')], [100, k('up')]].concat(keys('down', 'down', 'down', 'down', 'down', 'enter')) as Step[] },
   'toast-info': { login: true, steps: [[300, () => toast('An example information message, long enough to check the clipping of long texts', 'info', 60000)]] },
@@ -58,6 +60,7 @@ W.__galleryStates = Object.keys(STATES);
 const q = /[?&]state=([^&]*)/.exec(location.search);
 const state = q ? decodeURIComponent(q[1]) : 'home';
 const lq = /[?&]lang=([^&]*)/.exec(location.search);
+const sq = /[?&]server=([^&]*)/.exec(location.search);
 const lang = lq ? decodeURIComponent(lq[1]) : 'en';
 
 // ---- sidebar ----
@@ -73,14 +76,16 @@ sel.onchange = () => (location.search = '?state=' + state + '&lang=' + sel.value
 const list = document.getElementById('list') as HTMLElement;
 for (const s of Object.keys(STATES)) {
   const a = document.createElement('a');
-  a.href = '?state=' + s + '&lang=' + lang;
+  a.href = '?state=' + s + '&lang=' + lang + (sq ? '&server=' + sq[1] : '');
   a.textContent = s;
   if (s === state) a.className = 'on';
   list.appendChild(a);
 }
 
 // ---- fixture server: fake XHR (+ images from the vite plugin at /fx/img) ----
-const FX = location.origin + '/fx';
+// the fixture server: this dev server's /fx by default; the screenshot run passes
+// ?server=http://jellyfin.local:8096 and routes that host to /fx (no localhost URLs in public shots)
+const FX = sq ? decodeURIComponent(sq[1]) : location.origin + '/fx';
 class FakeXHR {
   readyState = 0;
   status = 0;

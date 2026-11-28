@@ -23,6 +23,7 @@ const ROW_STEP = 40;
 const ROWS = 6;
 const PROBE_PARALLEL = 4;
 const PROBE_TIMEOUT_MS = 1500;
+const HOSTNAMES = ['jellyfin', 'jellyfin.lan', 'jellyfin.home', 'jellyfin.localdomain', 'media', 'nas'];
 
 const SV = {
   /** UI generation the DOM was built for (language switch rebuilds everything) */
@@ -48,6 +49,7 @@ const SV = {
 // regexes held in variables: SpiderMonkey 1.6 mis-parses a regex literal that STARTS a statement
 // after `return ...;` (terser turns `if (!/re/.test())` into exactly that)
 const HTTP_RE = /^https?:\/\//i;
+const HTTPS_RE = /^https:\/\//i;
 const URL_RE = /^(https?:\/\/)([^\/:]+)(:\d+)?(\/.*)?$/i;
 
 export function normalizeServer(raw: string): string {
@@ -161,24 +163,34 @@ function discover(): void {
   SV.queue = [];
   SV.inflight = 0;
   SV.done = 0;
-  if (!m) {
-    SV.total = 0;
-    log('server', 'discovery: no local IP');
-    status(t('noServers'));
-    renderList();
-    return;
+  // 1. common LAN host names (resolved by the router's DNS), ports 8096 and 8920 (plain http)
+  for (let h = 0; h < HOSTNAMES.length; h++) {
+    SV.queue.push('http://' + HOSTNAMES[h] + ':8096');
+    SV.queue.push('http://' + HOSTNAMES[h] + ':8920');
   }
-  const own = Number(m[2]);
-  // nearest addresses first (servers usually sit close to .1 or next to the TV)
-  const order: number[] = [];
-  for (let d = 1; d < 254; d++) {
-    if (own - d >= 1) order.push(own - d);
-    if (own + d <= 254) order.push(own + d);
+  if (!m) log('server', 'discovery: no local IP, host names only');
+  else {
+    const own = Number(m[2]);
+    // 2. addresses next to the TV and the typical server ranges first, then the rest of the /24
+    const typical = function (n: number): boolean {
+      return (n >= 1 && n <= 30) || (n >= 100 && n <= 130) || n >= 200 || Math.abs(n - own) <= 5;
+    };
+    const first: number[] = [];
+    const rest: number[] = [];
+    for (let d = 1; d < 254; d++) {
+      for (let sgn = -1; sgn <= 1; sgn += 2) {
+        const n = own + sgn * d;
+        if (n < 1 || n > 254) continue;
+        (typical(n) ? first : rest).push(n);
+      }
+    }
+    for (let i = 0; i < first.length; i++) SV.queue.push('http://' + m[1] + '.' + first[i] + ':8096');
+    for (let j = 0; j < rest.length; j++) SV.queue.push('http://' + m[1] + '.' + rest[j] + ':8096');
+    // 3. port 8920 (plain http) only on the typical addresses
+    for (let k = 0; k < first.length; k++) SV.queue.push('http://' + m[1] + '.' + first[k] + ':8920');
   }
-  order.sort((a, b) => (a <= 10 ? a - 100 : Math.abs(a - own)) - (b <= 10 ? b - 100 : Math.abs(b - own)));
-  for (let i = 0; i < order.length; i++) SV.queue.push('http://' + m[1] + '.' + order[i] + ':8096');
   SV.total = SV.queue.length;
-  log('server', 'discovery on ' + m[1] + '.0/24 (' + SV.total + ' addresses)');
+  log('server', 'discovery: ' + SV.total + ' addresses' + (m ? ' on ' + m[1] + '.0/24' : ''));
   status(t('networkDiscovery') + '  0 / ' + SV.total);
   pump(gen);
 }
@@ -220,19 +232,30 @@ function choose(f: Found): void {
   );
 }
 
+/** "192.168.20." from the TV's own address (prefill of the manual entry) */
+function subnetPrefix(): string {
+  const m = /^(\d+\.\d+\.\d+\.)\d+$/.exec(app.platform.localIp());
+  return m ? m[1] : '192.168.';
+}
+
 function addManual(): void {
   SV.editing = true;
   stopDiscovery();
   editText({
-    title: t('serverHost') + '   (' + t('serverHostHelp') + ')',
+    title: t('serverHost') + '   (http://192.168.1.10:8096)',
     x: 200,
     y: 300,
     w: 560,
     h: 46,
-    value: 'http://192.168.',
+    value: 'http://' + subnetPrefix(),
     password: false,
     onDone: function (v: string) {
       SV.editing = false;
+      if (HTTPS_RE.test(v.replace(/^\s+/, ''))) {
+        // the TV's 2010 TLS stack cannot talk to modern HTTPS servers
+        status(t('httpsUnsupported'));
+        return;
+      }
       const url = normalizeServer(v);
       if (!url) return;
       status('…');
@@ -265,7 +288,7 @@ export const serverScreen: Screen = {
     ensureRoot();
     hideBackdrop();
     setHeaderTitle('');
-    setText(byId('sv-help'), t('serverHostHelp'));
+    setText(byId('sv-help'), 'http://192.168.1.10:8096'); // example: numbers only, no https
     SV.list = [];
     SV.idx = 0;
     SV.first = 0;
