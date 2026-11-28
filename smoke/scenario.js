@@ -44,7 +44,7 @@ __files['JellyCast/settings.json'] = JSON.stringify({ jellycast: JSON.stringify(
 JellyCast.config.bridge = 'http://bridge.test:8100';
 JellyCast.boot();
 __drain();
-check(JellyCast.config.version === '0.5.23' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.23 defaults: ImageViewer on, native-call safety delays');
+check(JellyCast.config.version === '0.5.24' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.24 defaults: ImageViewer on, native-call safety delays');
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 JellyCast.config.jumpSafeMs = 0;
 JellyCast.config.restartSafeMs = 0;
@@ -248,7 +248,7 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.23') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.24') >= 0, 'arrows only: "Ustawienia" opens info/settings');
 key(29461); key(29443);
 check(__html('info').indexOf('Napisy: auto') >= 0 || (__els['inf1'] && __els['inf1'].firstChild && __els['inf1'].firstChild.innerHTML.indexOf('Napisy: auto') >= 0) || __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0,
   'settings: "Napisy" cycles text -> auto (persisted)');

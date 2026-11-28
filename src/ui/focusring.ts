@@ -48,6 +48,13 @@ function make(): void {
   if (R.made && R.uiGen === uiGen()) return;
   R.uiGen = uiGen();
   R.made = true;
+  // a UI rebuild (language switch) removed the old elements: start from fresh ones, drop the caches
+  R.bars = [];
+  R.last = '';
+  R.lastW = -1;
+  R.c1 = '';
+  R.c2 = '';
+  R.cn = '';
   for (let i = 0; i < 4; i++) {
     const b = el(30);
     b.style.backgroundColor = i === 3 ? A2 : A1;
