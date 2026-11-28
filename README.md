@@ -121,10 +121,33 @@ Check from another device that `http://<your-ip>/widgetlist.xml` opens.
 
 ### 3. Log in as `develop` on the TV
 
+The login is opened with the **red (A)** button. Many C-series remotes have no coloured A/B/C/D
+buttons; see [No red button on your remote?](#no-red-button-on-your-remote) below.
+
 1. Press **Internet@TV** on the remote.
-2. Press the **red (A)** button to open the login, choose **Create Account**.
-3. Enter the user name **`develop`** and a PIN of your choice, confirm.
-4. Log in with the `develop` account (red button → select `develop` → enter the PIN).
+2. Press the **red (A)** button to open the login.
+3. **If there is no `develop` account yet, create it:** choose **Create Account**, enter the user name
+   **`develop`** and a PIN of your choice (any 4 digits; you set it here and need it to log in). Only one
+   `develop` account is needed; it stays on the TV for later updates.
+   **If it already exists, just log in.**
+4. Log in: red button → select `develop` → enter the PIN.
+
+#### No red button on your remote?
+
+- **Send the key over the network** from a computer in the same network with `tools/tvkey.py` from this
+  repository (Python 3, no dependencies). It speaks the legacy Samsung remote protocol (TCP port 55000):
+
+  ```sh
+  export TV_IP=192.0.2.20          # your TV's address (Menu → Network → Network Status)
+  export MY_IP=192.0.2.10          # this computer's address (shown on the TV)
+  python3 tools/tvkey.py KEY_RED   # or: python3 tools/tvkey.py <tv-ip> KEY_RED
+  ```
+
+  The first time, the TV asks whether to allow the new remote device: **accept** it (with the
+  physical remote), then run the command again. Other keys work the same way (`KEY_GREEN`, `KEY_ENTER`,
+  `KEY_RETURN`, ...).
+- **Use a smartphone remote app** that supports the 2010 Samsung TVs (legacy network remote on port 55000)
+  and has colour keys, or **any universal remote** with colour keys programmed for Samsung TVs.
 
 ### 4. Synchronize
 

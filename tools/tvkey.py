@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Send keys to a 2010 Samsung TV over the legacy remote protocol (TCP 55000).
-usage: tvkey.py <tv-ip> KEY_RED [KEY_ENTER ...]   (use 'sleep:N' for pauses)"""
+usage: tvkey.py [<tv-ip>] KEY_RED [KEY_ENTER ...]   (use 'sleep:N' for pauses)
+  The TV address is the first argument or $TV_IP. $MY_IP = this computer's LAN address (shown on the
+  TV when it asks, once, whether to allow the new remote: accept it). Common keys: KEY_RED KEY_GREEN
+  KEY_YELLOW KEY_BLUE KEY_ENTER KEY_RETURN KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT KEY_EXIT KEY_0..KEY_9"""
 import os, sys, socket, base64, struct, time
 
 APP = b"iphone.iapp.samsung"
@@ -19,7 +22,13 @@ def b64(x):
 
 
 def main():
-    tv, keys = sys.argv[1], sys.argv[2:]
+    args = sys.argv[1:]
+    if args and not args[0].startswith(("KEY_", "sleep:")):
+        tv, keys = args[0], args[1:]
+    else:
+        tv, keys = os.environ.get("TV_IP", ""), args
+    if not tv or not keys:
+        sys.exit(__doc__)
     c = socket.create_connection((tv, 55000), timeout=30)
     payload = b"\x64\x00" + s(b64(MY_IP)) + s(b64(MY_ID)) + s(b64(MY_NAME))
     c.sendall(b"\x00" + s(APP) + s(payload))
