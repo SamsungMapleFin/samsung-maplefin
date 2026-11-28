@@ -12,6 +12,10 @@ updates:
     directory: /tools/lint
     schedule:
       interval: weekly
+    # typescript-eslint supports TypeScript < 6 only: tools/lint keeps its own TypeScript 5.x
+    ignore:
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       lint:
         update-types: [minor, patch]
