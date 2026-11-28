@@ -44,7 +44,7 @@ __files['JellyCast/settings.json'] = JSON.stringify({ jellycast: JSON.stringify(
 JellyCast.config.bridge = 'http://bridge.test:8100';
 JellyCast.boot();
 __drain();
-check(JellyCast.config.version === '0.5.25' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.25 defaults: ImageViewer on, native-call safety delays');
+check(JellyCast.config.version === '0.5.27' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.27 defaults: ImageViewer on, native-call safety delays');
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 JellyCast.config.jumpSafeMs = 0;
 JellyCast.config.restartSafeMs = 0;
@@ -52,8 +52,13 @@ check(JellyCast.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugi
 check(JellyCast.cmd({ cmd: 'mode', text: 'segments' }) === 'segments', 'force segments mode for the next checks');
 check(called('ready') === 'ready', 'sendReadyEvent');
 check(__calls.join(',').indexOf('unregist 7,unregist 11,unregist 27,banner 1') >= 0, 'VOL+/VOL-/MUTE given back to the TV + volume banner on');
-var __before = __calls.length; JellyCast.key({ keyCode: 7 }); JellyCast.key({ keyCode: 27 });
-check(__calls.length === __before, 'volume keys not handled / not blocked by the app');
+__drain();
+check(__calls.join(',').indexOf('wm full-widget keys') >= 0 && __volOwner[7] === 'tv' && __volOwner[11] === 'tv' && __volOwner[27] === 'tv',
+  'volume keys still owned by the TV after the widget manager handled sendReadyEvent (re-registers them): ' + __volOwner[7] + '/' + __volOwner[11] + '/' + __volOwner[27]);
+var __before = __calls.length; JellyCast.key({ keyCode: 7 }); JellyCast.key({ keyCode: 27 }); JellyCast.key({ keyCode: 27 });
+var __volCalls = __calls.slice(__before).join(',');
+check(__volCalls === 'vol key 0,unregist 7,mute 1,unregist 27,mute 0,unregist 27' && __vol.v === 21,
+  'volume keys reaching the page: Audio plugin changes the volume / mute, keys re-given to the TV, never blocked: ' + __volCalls);
 check(top() === 'home', 'quick connect login -> home (screen=' + top() + ')');
 check(__files['JellyCast/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
 check(__http.join('\n').indexOf('/UserViews?userId=u1') >= 0, 'views requested with userId');
@@ -115,6 +120,9 @@ check(__http.join('\n').indexOf('main.m3u8?MediaSourceId=m1&PlaySessionId=ps1&Ap
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') < 0, 'text subtitles NOT fetched before playback runs (their parse must not delay Play)');
 JCPlayer.OnBufferingComplete();
 JCPlayer.OnCurrentPlayTime(35000);
+__calls = [];
+JCPlayer.OnStreamInfoReady();
+check(called('area ') === 'area 0,70 960x400', 'picture keeps its aspect (1920x800 from the player -> letterboxed 960x400): ' + called('area '));
 __drain();
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') >= 0 && __http.join('\n').indexOf('cues%20parsed%20in') >= 0, 'preferred text subtitles (pol) fetched as VTT after the start + parsed in slices');
 function desc() { return JellyCast.app.stack[JellyCast.app.stack.length - 1].screen.describe(); }
@@ -258,9 +266,14 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.25') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.27') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__html('info').indexOf('Transkodowanie: Tak') >= 0, 'settings: video transcoding on by default: ' + __html('info').substring(0, 0));
 key(29461); key(29443);
-check(__html('info').indexOf('Napisy: auto') >= 0 || (__els['inf1'] && __els['inf1'].firstChild && __els['inf1'].firstChild.innerHTML.indexOf('Napisy: auto') >= 0) || __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0,
+check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
+key(29443);
+check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":true') >= 0, 'settings: and back on');
+key(29461); key(29443);
+check(__html('info').indexOf('Napisy: auto') >= 0 || (__els['inf2'] && __els['inf2'].firstChild && __els['inf2'].firstChild.innerHTML.indexOf('Napisy: auto') >= 0) || __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0,
   'settings: "Napisy" cycles text -> auto (persisted)');
 key(29443); key(29443);
 check(__files['JellyCast/settings.json'].indexOf('subMethod\\":\\"text') >= 0, 'settings: back to "tekst w aplikacji" after burn');

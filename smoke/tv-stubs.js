@@ -95,6 +95,7 @@ document.body = __el('body', 'body');
 __el('div', 'app');
 __el('a', 'anchor');
 
+var __volOwner = { 7: 'widget', 11: 'widget', 27: 'widget' };
 var __player = __el('object', 'pluginPlayer');
 __player.Play = function (u) { __calls.push('Play ' + u); return 1; };
 __player.ResumePlay = function (u, s) { __calls.push('ResumePlay ' + s + ' ' + u); return 1; };
@@ -103,7 +104,15 @@ __player.Pause = function () { __calls.push('Pause'); };
 __player.Resume = function () { __calls.push('Resume'); };
 __player.JumpForward = function (s) { __calls.push('JumpForward ' + s); };
 __player.JumpBackward = function (s) { __calls.push('JumpBackward ' + s); };
-__player.SetDisplayArea = function () {};
+__player.SetDisplayArea = function (x, y, w, h) { __calls.push('area ' + x + ',' + y + ' ' + w + 'x' + h); };
+__player.GetVideoWidth = function () { return 1920; };
+__player.GetVideoHeight = function () { return 800; };
+var __audio = __el('object', 'pluginObjectAudio');
+var __vol = { v: 20, m: 0 };
+__audio.SetVolumeWithKey = function (k) { __vol.v += k === 0 ? 1 : -1; __calls.push('vol key ' + k); };
+__audio.GetVolume = function () { return __vol.v; };
+__audio.GetUserMute = function () { return __vol.m; };
+__audio.SetUserMute = function (m) { __vol.m = m; __calls.push('mute ' + m); };
 __player.SetTotalBufferSize = function () {};
 __player.GetDuration = function () { return 1200000; };
 __el('object', 'pluginObjectNNavi').GetDUID = function (mac) { return 'DUID-' + mac; };
@@ -114,12 +123,14 @@ __el('object', 'pluginObjectTVMW');
 var curWidget = { id: 'JellyCast' };
 var Common = { API: {
   Widget: function () {
-    this.sendReadyEvent = function () { __calls.push('ready'); };
+    // like the widget manager: 'ready' is handled later and registers the full-widget keys
+    // (VOL+/VOL-/MUTE back to the widget = dead volume keys unless unregistered again afterwards)
+    this.sendReadyEvent = function () { __calls.push('ready'); setTimeout(function () { __volOwner[7] = __volOwner[11] = __volOwner[27] = 'widget'; __calls.push('wm full-widget keys'); }, 200); };
     this.sendExitEvent = function () { __calls.push('exit'); };
     this.blockNavigation = function () { __calls.push('block'); };
   },
   Plugin: function () {
-    this.unregistKey = function (k) { __calls.push('unregist ' + k); };
+    this.unregistKey = function (k) { __calls.push('unregist ' + k); __volOwner[k] = 'tv'; };
     this.SetBannerState = function (s) { __calls.push('banner ' + s); };
     this.setOffScreenSaver = function () { __calls.push('saver off'); };
     this.setOnScreenSaver = function () { __calls.push('saver on'); };

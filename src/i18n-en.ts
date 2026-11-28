@@ -29,6 +29,7 @@ export const EN: { [k: string]: string } = {
   "loginFailure": "Login Failure",
   "logs": "Logs",
   "manualLogin": "Manual Login",
+  "mute": "Mute",
   "myMedia": "My Media",
   "networkDiscovery": "Network Discovery",
   "networkError": "Playback failed due to a network error.",

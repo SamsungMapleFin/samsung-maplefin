@@ -13,12 +13,13 @@ import { type PickItem, openPicker } from './picker';
 import { logout } from './home';
 
 const PX = 160;
-const PY = 50;
-const SET_Y = 186;
+const PY = 30;
+const SET_Y = 184;
+const PANEL_H = 480;
 
 const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, logoutArmed: 0, uiGen: -1 };
 
-const ITEMS = ['lang', 'subs', 'iv', 'mode', 'server', 'logs', 'logout'];
+const ITEMS = ['lang', 'transcode', 'subs', 'iv', 'mode', 'server', 'logs', 'logout'];
 
 export function infoOpen(): boolean {
   return I.open;
@@ -40,6 +41,7 @@ function label(id: string): string {
   if (id === 'lang') return langText();
   if (id === 'mode') return modeText();
   if (id === 'subs') return t('burnSubtitles') + ': ' + (settings.subMethod === 'text' ? t('no') : settings.subMethod === 'auto' ? t('auto') : t('yes'));
+  if (id === 'transcode') return t('transcoding') + ': ' + yesNo(settings.videoTranscode);
   if (id === 'iv') return t('backdrops') + ': ' + yesNo(config.useImageViewer);
   if (id === 'server') return t('changeServer');
   if (id === 'logs') return t('logs');
@@ -63,7 +65,7 @@ function make(): void {
   if (I.made && I.uiGen === uiGen()) return;
   I.uiGen = uiGen();
   I.made = true;
-  const r = mk(byId('app')!, 'info', '', PX, PY, 640, 440);
+  const r = mk(byId('app')!, 'info', '', PX, PY, 640, PANEL_H);
   r.style.zIndex = '36'; // above the focus ring (30)
   r.style.visibility = 'hidden';
   I.root = r;
@@ -85,11 +87,11 @@ function render(): void {
     [t('plugins') + ': SamsungMapleFin', plugin + (streamEnv.plugin ? ' (' + streamEnv.pluginBase + ')' : '')],
     [t('version'), config.clientName + ' ' + config.version + shellSource()],
   ];
-  let h = asset('panel', 0, 0, 640, 440) + div('t s22 b c1', 40, 24, 560, 28, esc(t('settings')));
+  let h = asset('panel-tall', 0, 0, 640, PANEL_H) + div('t s22 b c1', 40, 24, 560, 28, esc(t('settings')));
   for (let i = 0; i < rows.length; i++) {
     h += div('t s14 c2', 40, 64 + i * 22, 180, 20, esc(rows[i][0])) + div('t s14 c1', 220, 64 + i * 22, 380, 20, esc(rows[i][1]));
   }
-  h += div('line', 40, SET_Y - 12, 560, 1, '');
+  h += div('line', 40, SET_Y - 8, 560, 1, '');
   for (let j = 0; j < ITEMS.length; j++) {
     h += '<div id="inf' + j + '" class="' + (j === I.idx ? 'srowf' : 'srow') + '" style="left:40px;top:' + (SET_Y + j * 36) + 'px;width:560px;height:36px">' +
       '<div class="t" style="left:16px;top:0px;width:530px;height:36px">' + esc(label(ITEMS[j])) + '</div></div>';
@@ -177,6 +179,10 @@ function activate(): void {
     settings.streamMode = STREAM_PREFS[(i + 1) % STREAM_PREFS.length];
     saveSettings();
     log('settings', 'streamMode=' + settings.streamMode + ' (active ' + activeMode() + ')');
+  } else if (id === 'transcode') {
+    settings.videoTranscode = !settings.videoTranscode;
+    saveSettings();
+    log('settings', 'videoTranscode=' + settings.videoTranscode + ' (next playback start)');
   } else if (id === 'subs') {
     const k = SUB_METHODS.indexOf(settings.subMethod);
     settings.subMethod = SUB_METHODS[(k + 1) % SUB_METHODS.length];

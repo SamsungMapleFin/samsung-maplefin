@@ -4,7 +4,7 @@
 import { config } from '../config';
 import { crumb, log } from '../debug';
 import { pickLang, t } from '../i18n';
-import type { Backdrop, Key, Platform, Player, PlayerEvents, Storage, TextInputOpts } from './types';
+import type { Backdrop, Key, PlayHint, Platform, Player, PlayerEvents, Storage, TextInputOpts } from './types';
 
  
 declare const Common: any;
@@ -31,7 +31,55 @@ const T = {
   saver: '' as '' | 'on' | 'off',
   /** Play()/ResumePlay() was called and not Stop()ped yet */
   started: false,
+  /** display aspect (w/h) of the current video from Jellyfin; 0 = ask the player */
+  aspect: 0,
+  /** pluginObjectAudio (volume fallback), created on first use */
+  audio: null as any,
+  volOsd: null as HTMLElement | null,
+  volTimer: 0 as unknown as ReturnType<typeof setTimeout>,
 };
+
+/** the video picture letterboxed into the screen at its own aspect ratio (SetDisplayArea before
+ *  Play() is ignored by the plugin: "m_pMedia is null", so this runs on OnStreamInfoReady) */
+function fitVideo(): void {
+  const p = T.plugin;
+  if (!p) return;
+  let ar = T.aspect;
+  let src = 'jellyfin';
+  if (!(ar > 0)) {
+    src = 'player';
+    try {
+      const w = Number(p.GetVideoWidth());
+      const h = Number(p.GetVideoHeight());
+      if (w > 0 && h > 0) ar = w / h;
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  const W = config.width;
+  const H = config.height;
+  let x = 0;
+  let y = 0;
+  let w = W;
+  let h = H;
+  if (ar > 0.2 && ar < 5) {
+    if (ar > W / H) {
+      h = Math.round(W / ar);
+      y = Math.floor((H - h) / 2);
+    } else {
+      w = Math.round(H * ar);
+      x = Math.floor((W - w) / 2);
+    }
+  } else src = 'unknown';
+  try {
+    timed('SetDisplayArea', function () {
+      return p.SetDisplayArea(x, y, w, h);
+    });
+    log('player', 'display area ' + x + ',' + y + ' ' + w + 'x' + h + ' (aspect ' + (ar > 0 ? ar.toFixed(3) : '?') + ' from ' + src + ')');
+  } catch (e) {
+    log('player', 'SetDisplayArea EXC ' + e);
+  }
+}
 
 function el(id: string): any {
   return document.getElementById(id);
@@ -52,6 +100,7 @@ const callbacks = {
     T.ev.onTime(Number(ms) || 0);
   },
   OnStreamInfoReady: function () {
+    fitVideo();
     let d = 0;
     try {
       d = Number(T.plugin.GetDuration()) || 0;
@@ -99,8 +148,9 @@ function timed<R>(what: string, fn: () => R): R {
 }
 
 const player: Player = {
-  play(url: string, startSec: number) {
+  play(url: string, startSec: number, hint?: PlayHint) {
     const p = T.plugin;
+    T.aspect = hint && hint.aspect ? hint.aspect : 0;
     if (!p) return T.ev.onError(t('playerError'));
     if (T.started) {
       try {
@@ -126,6 +176,7 @@ const player: Player = {
       : timed('Play', function () {
         return p.Play(url);
       });
+    enableVolumeKeys();
     if (r === -1 || r === '-1') {
       T.active = false;
       T.ev.onError(t('playerError') + ' (Play -1)');
@@ -376,11 +427,25 @@ function buildKeyMap(): void {
 
 // Volume keys: give VOL+/VOL-/MUTE back to the TV (like the old Orsay client) and show the TV's
 // volume banner. Codes are not in the dumped TVKeyValue.js (garbled) -> Orsay defaults 7/11/27.
+// The widget manager handles sendReadyEvent() asynchronously and then registers the full-widget
+// key set (Plugin.js registFullWidgetKey: VOL+/VOL-/MUTE included) -> an unregister done in the same
+// tick as sendReadyEvent is undone and the volume keys go dead (0.5.25 regression: the old loader
+// sent ready seconds before the app unregistered). So: unregister now and again later.
+const VOL_REASSERT_MS = [400, 1500, 4000];
+
+function enableVolumeKeysLater(): void {
+  for (let i = 0; i < VOL_REASSERT_MS.length; i++) {
+    setTimeout(function () {
+      enableVolumeKeys();
+    }, VOL_REASSERT_MS[i]);
+  }
+}
+
 function enableVolumeKeys(): void {
   const k = T.tvKey || {};
   const codes = [k.KEY_VOL_UP || 7, k.KEY_VOL_DOWN || 11, k.KEY_MUTE || 27];
   try {
-    const plugin = new Common.API.Plugin();
+    const plugin = T.api || new Common.API.Plugin();
     T.api = plugin;
     for (let i = 0; i < codes.length; i++) plugin.unregistKey(codes[i]);
     try {
@@ -398,6 +463,77 @@ function enableVolumeKeys(): void {
     }
   }
   for (let n = 0; n < codes.length; n++) T.volumeCodes[String(codes[n])] = true;
+}
+
+function audioObject(): any {
+  if (T.audio) return T.audio;
+  let a = el('pluginObjectAudio');
+  if (!a) {
+    const holder = document.createElement('div');
+    holder.innerHTML = '<object id="pluginObjectAudio" border=0 classid="clsid:SAMSUNG-INFOLINK-AUDIO" style="position:absolute;left:0px;top:0px;width:0px;height:0px"></object>';
+    document.body.appendChild(holder);
+    a = el('pluginObjectAudio');
+  }
+  T.audio = a;
+  return a;
+}
+
+/** volume key delivered to the page: change the volume through the Audio plugin + small OSD */
+function volumeKey(code: number): void {
+  const k = T.tvKey || {};
+  const up = code === (k.KEY_VOL_UP || 7);
+  const down = code === (k.KEY_VOL_DOWN || 11);
+  let vol = -1;
+  let muted = false;
+  try {
+    const a = audioObject();
+    if (up || down) {
+      // PL_AUDIO_VOLUME_KEY_UP 0 / _DOWN 1; changing the volume also ends a mute
+      try {
+        if (Number(a.GetUserMute()) === 1) a.SetUserMute(0);
+      } catch (e) {
+        /* ignore */
+      }
+      a.SetVolumeWithKey(up ? 0 : 1);
+    } else {
+      muted = Number(a.GetUserMute()) !== 1;
+      a.SetUserMute(muted ? 1 : 0);
+    }
+    vol = Number(a.GetVolume());
+  } catch (e) {
+    log('tv', 'volume key ' + code + ' EXC ' + e);
+  }
+  log('tv', 'volume key ' + code + ' handled by the app -> ' + (muted ? 'mute' : vol));
+  volumeOsd(vol, muted);
+  // try to give the volume keys back to the TV (native banner) for the next press
+  if (T.api) {
+    try {
+      T.api.unregistKey(code);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+}
+
+function volumeOsd(vol: number, muted: boolean): void {
+  let o = T.volOsd;
+  if (!o) {
+    o = document.createElement('div');
+    o.className = 'volosd';
+    (el('app') || document.body).appendChild(o);
+    T.volOsd = o;
+  }
+  const v = Math.max(0, Math.min(100, vol));
+  o.innerHTML = muted
+    ? '<div class="t s18 b c1" style="left:16px;top:0px;width:268px;height:44px;line-height:44px">' + t('mute') + '</div>'
+    : '<div class="volbar" style="left:16px;top:19px;width:220px;height:6px"></div>' +
+      '<div class="volfill" style="left:16px;top:19px;width:' + Math.round((220 * v) / 100) + 'px;height:6px"></div>' +
+      '<div class="t s18 b c1" style="left:244px;top:0px;width:44px;height:44px;line-height:44px">' + (vol >= 0 ? String(vol) : '?') + '</div>';
+  o.style.visibility = 'visible';
+  clearTimeout(T.volTimer);
+  T.volTimer = setTimeout(function () {
+    if (T.volOsd) T.volOsd.style.visibility = 'hidden';
+  }, 2000);
 }
 
 // ---- native IME (Common/IME/ime2.js + IMEShell), loaded on first use ----
@@ -570,7 +706,12 @@ export const samsung: Platform = {
     T.keyCb = cb;
   },
   keyEvent(ev) {
-    if (T.volumeCodes[String(ev.keyCode)]) return; // the TV handles volume
+    // VOL+/VOL-/MUTE normally never reach the page (unregistered: the TV handles them). When one
+    // does arrive (the TV gave the key back to the widget), the app changes the volume itself.
+    if (T.volumeCodes[String(ev.keyCode)]) {
+      volumeKey(Number(ev.keyCode));
+      return;
+    }
     const key = T.keyMap[String(ev.keyCode)];
     if (!key) return;
     const handled = T.keyCb(key);
@@ -619,6 +760,7 @@ export const samsung: Platform = {
     }
     T.widget.sendReadyEvent();
     enableVolumeKeys();
+    enableVolumeKeysLater();
     samsung.focusAnchor();
   },
   screenSaver: screenSaver,

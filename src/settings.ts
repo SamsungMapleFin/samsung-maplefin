@@ -13,6 +13,9 @@ export interface Settings {
   /** subtitles: 'text' = all text formats drawn by the app, 'burn' = every track burned in by the
    *  server, 'auto' = srt/vtt/mov_text as text, ass/ssa (styled) + image subtitles burned in */
   subMethod: SubMethod;
+  /** true (default): the server always re-encodes the video (no direct play / video copy): picture
+   *  size, aspect and codec always fit the TV */
+  videoTranscode: boolean;
   /** the "install the server plugin" hint was shown once */
   pluginHint: boolean;
   /** known servers (most recent first) */
@@ -37,6 +40,7 @@ export const settings: Settings = {
   deviceId: '',
   streamMode: config.streamMode,
   subMethod: 'text',
+  videoTranscode: true,
   lang: 'auto',
   langAuto: 'en',
   servers: [],
@@ -61,6 +65,7 @@ export function loadSettings(storage: Storage): void {
   if (typeof o.userName === 'string') settings.userName = o.userName;
   if (typeof o.deviceId === 'string') settings.deviceId = o.deviceId;
   if (typeof o.lang === 'string' && o.lang) settings.lang = o.lang;
+  if (typeof o.videoTranscode === 'boolean') settings.videoTranscode = o.videoTranscode;
   if (o.pluginHint === true) settings.pluginHint = true;
   if (o.servers && typeof (o.servers as string[]).length === 'number') settings.servers = (o.servers as string[]).slice(0, 8);
   if (typeof o.subMethod === 'string' && SUB_METHODS.indexOf(o.subMethod as SubMethod) >= 0) settings.subMethod = o.subMethod as SubMethod;

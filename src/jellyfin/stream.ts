@@ -36,6 +36,7 @@ const VIDEO_REASONS = /Video(Codec|Profile|Level|BitDepth|Framerate|Resolution|B
 
 /** true when the server must re-encode the picture (video transcode reasons or burned-in subtitles) */
 export function needsVideoEncode(transcodingUrl: string): boolean {
+  if (settings.videoTranscode && transcodingUrl) return true;
   const m = /[?&]TranscodeReasons=([^&]*)/i.exec(transcodingUrl);
   const reasons = m ? decodeURIComponent(m[1]) : '';
   // SubtitleMethod=Encode alone (without a subtitle index) burns nothing in

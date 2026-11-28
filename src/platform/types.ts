@@ -20,6 +20,8 @@ export interface PlayerEvents {
 export interface PlayHint {
   /** container of the stream ('ts', 'mp4', 'm3u8', ...): the emulator needs it, the TV sniffs */
   container?: string;
+  /** display aspect ratio (width / height) of the video, from the server's media info */
+  aspect?: number;
 }
 
 export interface Player {

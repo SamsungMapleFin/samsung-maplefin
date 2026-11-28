@@ -82,6 +82,8 @@ export interface MediaStream {
   Level?: number;
   Width?: number;
   Height?: number;
+  /** display aspect, e.g. "16:9", "2.35:1" */
+  AspectRatio?: string;
   AverageFrameRate?: number;
   RealFrameRate?: number;
   BitRate?: number;
@@ -318,6 +320,8 @@ export const api = {
   /** opt.audio / opt.sub: stream indexes (sub -1 = none); opt.noDirect: force a server stream (other audio track) */
   playbackInfo(id: string, startTicks: number, opt?: { audio?: number; sub?: number; noDirect?: boolean }): Promise<PlaybackInfo> {
     const o = opt || {};
+    // settings.videoTranscode: the server always encodes the picture (no direct play / stream copy)
+    const enc = settings.videoTranscode;
     deviceProfile.SubtitleProfiles = subtitleProfiles(subMethod());
     return call('POST', '/Items/' + id + '/PlaybackInfo' + qs({ userId: settings.userId }), {
       DeviceProfile: deviceProfile,
@@ -327,10 +331,10 @@ export const api = {
       AutoOpenLiveStream: true,
       AudioStreamIndex: o.audio,
       SubtitleStreamIndex: o.sub,
-      EnableDirectPlay: !o.noDirect,
-      EnableDirectStream: true,
+      EnableDirectPlay: !o.noDirect && !enc,
+      EnableDirectStream: !enc,
       EnableTranscoding: true,
-      AllowVideoStreamCopy: true,
+      AllowVideoStreamCopy: !enc,
       AllowAudioStreamCopy: true,
     });
   },

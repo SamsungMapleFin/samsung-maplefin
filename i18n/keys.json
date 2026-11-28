@@ -41,6 +41,7 @@
   "directPlaying": "DirectPlaying",
   "directStreaming": "DirectStreaming",
   "transcoding": "Transcoding",
+  "mute": "Mute",
   "info": "ButtonInfo",
   "networkError": "PlaybackError.NETWORK_ERROR",
   "noMedia": "PlaybackError.NO_MEDIA_ERROR",

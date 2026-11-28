@@ -255,6 +255,7 @@ pill('obtn-f', 120, 32, 16, WHITE, 1, { width: 2, color: A1 });
 pill('row-f', 372, 34, 8, WHITE, 1); // side menu row (track menu)
 pill('srow-f', 560, 36, 8, WHITE, 1); // settings row
 pill('panel', 640, 440, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
+pill('panel-tall', 640, 480, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
 pill('card', 640, 400, 18, SURFACE, 1);
 pill('card-pw', 680, 440, 18, SURFACE, 1); // password login card (drawn at exactly this size)
 pill('digit', 64, 84, 12, SURFACE2, 1);

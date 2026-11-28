@@ -649,12 +649,27 @@ function warmup(gen: number, playlistUrl: string, text?: string, segUrl?: string
     );
 }
 
+/** display aspect (w/h) of the video track: Jellyfin's AspectRatio ("16:9", "2.40:1"), else
+ *  Width/Height (0 = unknown: the TV asks the player) */
+function videoAspect(): number {
+  const streams = (P.ms && P.ms.MediaStreams) || [];
+  for (let i = 0; i < streams.length; i++) {
+    const v = streams[i];
+    if (v.Type !== 'Video') continue;
+    const m = /^\s*([0-9.]+)\s*:\s*([0-9.]+)\s*$/.exec(v.AspectRatio || '');
+    if (m && Number(m[1]) > 0 && Number(m[2]) > 0) return Number(m[1]) / Number(m[2]);
+    if (v.Width && v.Height) return v.Width / v.Height;
+    return 0;
+  }
+  return 0;
+}
+
 /** the native Play() itself (still blocking, but the segment is ready now): log how long */
 function playNow(url: string, startSec: number, container: string): void {
   const t0 = new Date().getTime();
   P.playCallAt = t0;
   P.timesSincePlay = 0;
-  app.platform.player.play(url, startSec, { container: container });
+  app.platform.player.play(url, startSec, { container: container, aspect: videoAspect() });
   log('play', 'Play() returned in ' + (new Date().getTime() - t0) + ' ms');
 }
 
@@ -838,7 +853,7 @@ function nextSegment(): void {
   P.posSec = L.starts[P.segIdx];
   setState('buffering');
   log('segment', P.segIdx + '/' + L.urls.length);
-  app.platform.player.play(L.urls[P.segIdx], 0, { container: 'ts' });
+  app.platform.player.play(L.urls[P.segIdx], 0, { container: 'ts', aspect: videoAspect() });
 }
 
 function togglePause(): void {
