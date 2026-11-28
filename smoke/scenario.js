@@ -72,7 +72,12 @@ check(__vis('base') === 'hidden' && __vis('ov') === 'visible', 'hero screen over
 // The stub timers ignore real time, so the exact path (timeout / gap waits) depends on how fast the
 // engine runs: assert only what is clock-independent - the next image came, and only after the
 // previous call finished (done event or its timeout was logged before it).
-key(29461); __drain();
+// the gap / key-quiet rules use the real clock (Date) while the stub timers don't: switch them off
+// for this check so the result doesn't depend on how fast the engine runs
+var __gap = JellyCast.config.ivMinGapMs, __quiet = JellyCast.config.ivKeyQuietMs;
+JellyCast.config.ivMinGapMs = 0; JellyCast.config.ivKeyQuietMs = 0;
+key(29461); __drain(); __drain();
+JellyCast.config.ivMinGapMs = __gap; JellyCast.config.ivKeyQuietMs = __quiet;
 var __inits = 0; for (var q = 0; q < __ivCalls.length; q++) if (__ivCalls[q].indexOf('InitPlayer') === 0) __inits++;
 var __hb = __http.join('\n');
 check(__inits >= 2 && (__hb.indexOf('msg=no%20done%20event%20after') >= 0 || __hb.indexOf('msg=done%20after') >= 0),
