@@ -59,11 +59,27 @@ jobs:
           {
             echo "## SamsungMapleFin $VER"
             echo
-            echo "Install: put the zip under \`Widgets/\` on any LAN web server, replace \`YOUR-WEB-SERVER\` in"
-            echo "\`widgetlist.xml\` with that server's address and serve the file at the server root, then run"
-            echo "*User Application Synchronization* on the TV (see the README)."
+            # highlights = body of the release commit ("<version>: ..." with a bullet list)
+            BODY=$(git log -1 --format=%b "$TAG")
+            if [ -n "$BODY" ]; then
+              echo "### Highlights"
+              echo
+              printf '%s\n' "$BODY"
+              echo
+            fi
+            echo "### Install / update"
             echo
-            .github/scripts/changelog.sh "$TAG"
+            echo "- **Already installed:** nothing to do when your Jellyfin server has the SamsungMapleFin plugin"
+            echo "  (repository \`https://samsungmaplefin.github.io/manifest.json\`): the plugin update ships this"
+            echo "  version and the TV loads it from the server at the next app start."
+            echo "- **New install:** TV → Internet@TV → Settings (signed in as \`develop\`) → Developer → IP Address setup \`49.13.208.121\`"
+            echo "  (public install server, always the latest release) → *User Application Synchronization*."
+            echo "- **Own web server:** put the zip under \`Widgets/\`, replace \`YOUR-WEB-SERVER\` in \`widgetlist.xml\`"
+            echo "  with that server's address and serve it at the server root (see the README)."
+            echo
+            echo "### Commits"
+            echo
+            .github/scripts/changelog.sh "$TAG" | sed 's/^### /#### /'
           } > notes.md
           cat notes.md
 
