@@ -1,0 +1,1503 @@
+// Player screen: PlaybackInfo -> stream URL -> native player, OSD, seeking, session reporting.
+// Stream modes (jellyfin/stream.ts): direct play -> native relative jump for seeking;
+// 'segments' (default) -> the app plays Jellyfin's 60 s HLS TS segments one by one (position =
+// segment start + player time, seek = play the target segment at an offset); progressive
+// transcode fallbacks -> new PlaybackInfo with StartTimeTicks and a restarted stream.
+import { app, back, errText, go, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams } from '../app';
+import { config, IMG } from '../config';
+import { log } from '../debug';
+import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api } from '../jellyfin/api';
+import { cachedApi, itemKey } from '../jellyfin/prefetch';
+import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
+import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, streamEnv } from '../jellyfin/stream';
+import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
+import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subsFocus, subsUrl } from './subs';
+import { asset, byId, div, move, setHtml, setText, vis } from './dom';
+import { closeTracks, openTracks } from './trackmenu';
+import { barActive, barHtml, barMove, makeBar } from './actionbar';
+import { closePlayInfo, openPlayInfo } from './playinfo';
+import { t } from '../i18n';
+import type { Key } from '../platform/types';
+import { settings } from '../settings';
+import { request, waitHeaders } from '../net';
+import { TICKS_PER_SEC, clamp, fmtTime, ticksToSec } from '../util';
+import { episodeCode } from './cards';
+
+type PState = 'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'error' | 'ended';
+
+const P = {
+  /** last painted OSD second / active subtitle cue (repaint only on change) */
+  osdSec: -1,
+  cueIdx: -1,
+  state: 'idle' as PState,
+  itemId: '',
+  item: null as Item | null,
+  rawUrl: '',
+  stream: null as StreamInfo | null,
+  url: '',
+  posSec: 0,
+  durSec: 0,
+  /** first time update decides whether the player reports absolute media time */
+  timeMode: '' as '' | 'abs' | 'rel',
+  error: '',
+  gen: 0,
+  /** native Jump is only safe once the player really plays: JumpForward ~2 s after Play() reset the whole TV */
+  playCallAt: 0,
+  restartTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  timesSincePlay: 0,
+  /** self-check: media time the first OnCurrentPlayTime should land near (-1 = checked) */
+  expectSec: -1,
+  lastPosLog: 0,
+  /** seek PREVIEW target (-1 = none): moved by LEFT/RIGHT/FF/RW, committed by OK, RETURN cancels */
+  seekTarget: -1,
+  /** auto-cancel of an idle preview */
+  seekTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  /** acceleration: direction + count of quick repeated presses */
+  seekDir: 0,
+  seekRepeat: 0,
+  seekLastKey: 0,
+  /** trickplay thumbnails (plugin 'trickplay-thumb' + item Trickplay info) */
+  trick: null as null | { msId: string; width: number; info: TrickplayInfo },
+  /** last preview step (prefetch direction) / render coalescing */
+  seekDelta: 0,
+  seekBig: false,
+  renderPending: false,
+  seekKeyT0: 0,
+  /** OK pressed, waiting for the picture at the target */
+  seekPending: false,
+  seekPendingTarget: 0,
+  seekOkT0: 0,
+  seekHow: '',
+  osdTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  progressTimer: 0 as unknown as ReturnType<typeof setInterval>,
+  segTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  /** 'segments' mode playlist + current segment */
+  seg: null as SegmentList | null,
+  segIdx: 0,
+  /** offset the current segment was started at */
+  segOff: 0,
+  rawTitle: '',
+  /** chosen audio / subtitle tracks and the media source they refer to */
+  sel: null as TrackSel | null,
+  ms: null as MediaSource | null,
+  subKey: '',
+  /** native HLS JumpForward/Backward did not move the stream: seek by restarting instead */
+  jumpBroken: false,
+  jumpCheckTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  jumpTarget: -1,
+  osdVisible: false,
+  lastReport: 0,
+  /** the player screen is on top (timers must not act otherwise) */
+  active: false,
+  root: null as HTMLElement | null,
+  /** OSD buttons (UP/DOWN while the OSD is up): audio/subtitles, info - arrow-reachable */
+  bar: makeBar('pb', ['audio|subtitles', 'info'], ['ob', 'obf']),
+  osdFocus: 'bar' as 'bar' | 'btns',
+  /** playback info panel: buffering stats, server session line, logged once per start */
+  /** async warm-up before the (blocking) native Play(): playlist + first segment headers */
+  warming: false,
+  warmT0: 0,
+  warmTimer: 0 as unknown as ReturnType<typeof setInterval>,
+  warmAbort: null as null | (() => void),
+  /** start text subtitles once playback runs */
+  subsAfterStart: false,
+  bufCount: 0,
+  bufStart: 0,
+  bufLastMs: 0,
+  infoLogged: false,
+  sess: '',
+};
+
+/** set by main.ts (memInfo lives there) */
+export const playerHooks = { mem: function (): string {
+  return '';
+} };
+
+export function playerState(): { state: string; posSec: number; durSec: number; error: string } {
+  return { state: P.state, posSec: P.posSec, durSec: P.durSec, error: P.error };
+}
+
+/** open the player for an item (item may be passed to skip a request) */
+export function playItem(id: string, startSec: number, item?: Item, sel?: TrackSel): void {
+  go('player', { id: id, start: startSec, item: item, sel: sel });
+}
+
+// ---------- OSD ----------
+export function modeLabel(): string {
+  return settings.streamMode === 'auto' ? 'auto: ' + activeMode() : activeMode();
+}
+
+function stateText(): string {
+  if (P.warming) return t('pleaseWait') + ' (' + Math.floor((new Date().getTime() - P.warmT0) / 1000) + ' s)';
+  if (P.seekPending) return '\u2192 ' + fmtTime(P.seekPendingTarget) + ' \u2026';
+  switch (P.state) {
+    case 'loading':
+      return t('pleaseWait');
+    case 'buffering':
+      return '\u2026';
+    case 'paused':
+      return t('pause');
+    case 'error':
+      return t('error');
+    default:
+      return '';
+  }
+}
+
+// ---------- OSD (DOM, bottom 960x250 at y=290; the video plane shows through the rest) ----------
+// Static parts (titles, info) change only on show / state change; while visible, a time update
+// touches only the two time labels, the progress fill width and the knob position.
+const OY = 290; // OSD top on screen
+const TRACK = { x: 32, y: 192, w: 896, h: 6 };
+
+function titles(): [string, string] {
+  const it = P.item;
+  if (!it) return [P.rawTitle || P.rawUrl, ''];
+  if (it.Type === 'Episode') return [it.SeriesName || it.Name, episodeCode(it) + it.Name];
+  return [it.Name, it.ProductionYear ? String(it.ProductionYear) : ''];
+}
+
+function ensureRoot(): void {
+  if (P.root) return;
+  const r = screenRoot('player');
+  r.innerHTML =
+    '<div id="p-sub" style="left:60px;top:440px;width:840px;height:72px;z-index:3"><div id="p-subt" class="sub" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"></div></div>' +
+    '<div id="p-osd" style="left:0px;top:' + OY + 'px;width:960px;height:250px;visibility:hidden;z-index:2">' +
+    asset('ov-osd-bot', 0, 0, 960, 250) +
+    '<div id="p-sub2" class="t s14 c0" style="left:72px;top:86px;width:480px;height:18px"></div>' +
+    '<div id="p-title" class="t s26 b c1" style="left:72px;top:106px;width:660px;height:34px"></div>' +
+    '<img id="p-icon" src="' + IMG.b + 'i-play-28l.png" width="28" height="28" style="left:32px;top:110px">' +
+    '<div id="p-state" class="t r s15 ca" style="left:740px;top:114px;width:188px;height:20px"></div>' +
+    '<div id="p-info" class="t r s12 c2" style="left:560px;top:86px;width:368px;height:16px"></div>' +
+    div('trk', TRACK.x, TRACK.y, TRACK.w, TRACK.h, '<div id="p-ghost" class="ghost" style="left:0px;top:0px;width:0px;height:6px"></div><div id="p-fill" class="fill" style="left:0px;top:0px;width:0px;height:6px"></div>') +
+    '<img id="p-knob" src="' + IMG.b + 'knob.png" width="16" height="16" style="left:' + (TRACK.x - 8) + 'px;top:' + (TRACK.y - 5) + 'px">' +
+    '<div id="p-bub" style="left:0px;top:' + (TRACK.y - 40) + 'px;width:80px;height:28px;visibility:hidden">' + asset('bubble', 0, 0, 80, 28) +
+    '<div id="p-bubt" class="t c s14 b cd" style="left:0px;top:5px;width:80px;height:18px"></div></div>' +
+    '<div id="p-time" class="t s15 c1" style="left:32px;top:206px;width:200px;height:20px"></div>' +
+    '<div id="p-rem" class="t r s15 c2" style="left:808px;top:206px;width:120px;height:20px"></div>' +
+    barHtml(P.bar, 352, 200) +
+    '</div>' +
+    '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
+    '<div id="p-busy" style="left:350px;top:300px;width:260px;height:52px;visibility:hidden;z-index:4">' + asset('busy', 0, 0, 260, 52) +
+    '<div id="p-busyt" class="t c s18 c1" style="left:0px;top:15px;width:260px;height:23px"></div></div>';
+  P.root = r;
+}
+
+/** titles, icon, state, stream info: on show / state change only */
+function renderStatic(): void {
+  const tt = titles();
+  setText(byId('p-sub2'), tt[1]);
+  setText(byId('p-title'), tt[0]);
+  const ic = byId('p-icon') as HTMLImageElement | null;
+  const want = IMG.b + 'i-' + (P.state === 'paused' ? 'pause' : 'play') + '-28l.png';
+  if (ic && ic.getAttribute('src') !== want) ic.setAttribute('src', want);
+  setText(byId('p-state'), P.seekTarget >= 0 ? '' : P.seekPending || P.state !== 'playing' ? stateText() : '');
+  const s = P.stream;
+  setText(
+    byId('p-info'),
+    s
+      ? (s.method === 'DirectPlay' ? t('directPlaying') : s.method === 'DirectStream' ? t('directStreaming') : t('transcoding')) +
+          (P.seg ? '  \u2022  segment ' + (P.segIdx + 1) + '/' + P.seg.urls.length : '') + '  \u2022  ' + modeLabel()
+      : '',
+  );
+}
+
+/** progress fill, knob, seek ghost + bubble, time labels */
+function renderTime(): void {
+  const dur = P.durSec;
+  const pxOf = (sec: number) => (dur ? Math.round((TRACK.w * clamp(sec, 0, dur)) / dur) : 0);
+  const x = pxOf(P.posSec);
+  const seeking = P.seekTarget >= 0 && dur > 0;
+  const tx = seeking ? pxOf(P.seekTarget) : x;
+  const fill = byId('p-fill');
+  if (fill) fill.style.width = x + 'px';
+  const gh = byId('p-ghost');
+  if (gh) {
+    gh.style.left = Math.min(x, tx) + 'px';
+    gh.style.width = (seeking ? Math.abs(tx - x) : 0) + 'px';
+  }
+  move(byId('p-knob'), TRACK.x + tx - 8, TRACK.y - 5);
+  const bub = byId('p-bub');
+  if (seeking) {
+    move(bub, TRACK.x + clamp(tx - 40, -TRACK.x, TRACK.w - 40), TRACK.y - 40);
+    setText(byId('p-bubt'), fmtTime(P.seekTarget));
+  }
+  vis(bub, seeking);
+  if (seeking) return; // the bubble shows the target; the time labels stay (smaller dirty box)
+  const shown = P.posSec;
+  setText(byId('p-time'), fmtTime(shown));
+  setText(byId('p-rem'), dur ? '-' + fmtTime(Math.max(0, dur - shown)) : '--:--');
+}
+
+function renderBusy(): void {
+  const busy = P.state === 'loading' || P.state === 'buffering';
+  if (busy) setText(byId('p-busyt'), stateText());
+  vis(byId('p-busy'), busy);
+}
+
+/** subtitle box: bottom-anchored above the OSD when it is visible */
+function renderSub(): void {
+  const html = cueHtml(P.cueIdx);
+  setHtml(byId('p-subt'), html);
+  move(byId('p-sub'), 60, P.osdVisible ? OY + 72 - 72 : OY + 222 - 72);
+}
+
+/** time update: only when the shown second changes and the OSD is visible */
+function updateOsd(fromTime?: boolean): void {
+  const sec = Math.floor(P.seekTarget >= 0 ? P.seekTarget : P.posSec);
+  if (fromTime && (!P.osdVisible || sec === P.osdSec)) return;
+  P.osdSec = sec;
+  if (!fromTime) {
+    renderStatic();
+    renderBusy();
+  }
+  if (P.osdVisible) renderTime();
+}
+
+/** focus back on the progress bar (LEFT/RIGHT = seek preview) */
+function osdFocusBar(): void {
+  P.osdFocus = 'bar';
+  barActive(P.bar, false);
+}
+
+function openTrackMenu(): void {
+  if (P.ms && P.sel) openTracks(P.ms, P.sel, true, onTrackPick);
+  else toast(t('nothingHere'), 'info');
+}
+
+/** keys while an OSD button is focused */
+function osdButtonsKey(k: Key): boolean {
+  showOsd();
+  if (barMove(P.bar, k)) return true;
+  if (k === 'enter') {
+    if (P.bar.index === 0) openTrackMenu();
+    else openPlayInfo(infoProvider);
+  } else if (k === 'up' || k === 'down' || k === 'back') osdFocusBar();
+  else return false;
+  return true;
+}
+
+function showOsd(ms?: number): void {
+  const was = P.osdVisible;
+  P.osdVisible = true;
+  updateOsd();
+  vis(byId('p-osd'), true);
+  if (!was && P.cueIdx >= 0) renderSub();
+  clearTimeout(P.osdTimer);
+  if (P.state !== 'paused') P.osdTimer = setTimeout(hideOsd, ms || config.osdHideMs);
+}
+
+function hideOsd(): void {
+  if (P.state === 'paused' || P.seekTarget >= 0 || P.seekPending) return;
+  P.osdVisible = false;
+  osdFocusBar();
+  vis(byId('p-osd'), false);
+  if (P.cueIdx >= 0) renderSub();
+}
+
+/** subtitle cue at the current position; DOM change only when it changes */
+/** big synchronous JS work: log it when it blocks > 200 ms */
+function timedJs(label: string, fn: () => void): void {
+  const t0 = new Date().getTime();
+  fn();
+  const dt = new Date().getTime() - t0;
+  if (dt > 200) log('perf', 'js ' + label + ' blocked ' + dt + ' ms');
+}
+
+/** a parsed slice of subtitles arrived: re-check the cue at the current position */
+function onSubsProgress(): void {
+  P.cueIdx = -3;
+  updateCue();
+}
+
+function updateCue(): void {
+  const i = cueIndex(P.posSec);
+  if (i === P.cueIdx) return;
+  P.cueIdx = i;
+  renderSub();
+}
+
+// ---------- reporting ----------
+function report(kind: 'start' | 'progress' | 'stopped'): void {
+  const s = P.stream;
+  if (!s) return;
+  const r: PlayReport = {
+    ItemId: s.itemId,
+    MediaSourceId: s.mediaSourceId,
+    PlaySessionId: s.playSessionId,
+    PositionTicks: Math.floor(P.posSec * TICKS_PER_SEC),
+    IsPaused: P.state === 'paused',
+    CanSeek: true,
+    PlayMethod: s.method,
+  };
+  if (kind === 'start') api.reportStart(r);
+  else if (kind === 'progress') api.reportProgress(r);
+  else api.reportStopped(r);
+}
+
+function onProgressTick(): void {
+  // belt and braces: a tick that survives leaving the player must not report anything
+  if (!P.active || !P.stream) {
+    clearInterval(P.progressTimer);
+    return;
+  }
+  if (P.state === 'playing' || P.state === 'paused') report('progress');
+}
+
+/** every player timer, in one place (TV-verified leak: progress kept firing after leaving) */
+function clearTimers(): void {
+  clearInterval(P.progressTimer);
+  clearTimeout(P.segTimer);
+  clearTimeout(P.jumpCheckTimer);
+  clearTimeout(P.seekTimer);
+  clearTimeout(P.restartTimer);
+  clearTimeout(P.osdTimer);
+}
+
+// ---------- self-check: log what the player really does (no need for the user to report it) ----------
+function selfCheck(t: number, off: number): void {
+  if (P.expectSec >= 0) {
+    const d = P.posSec - P.expectSec;
+    const msg = 'start check: expected ~' + Math.round(P.expectSec) + ' s, at ' + Math.round(P.posSec) + ' s (raw t=' + t + ', mode ' + P.timeMode + ', offset ' + off + ')';
+    if (Math.abs(d) > 15) {
+      log('play', 'ERROR ' + msg);
+      reportError('start check', new Error(msg));
+    } else log('play', 'OK ' + msg);
+    P.expectSec = -1;
+  }
+  const now = new Date().getTime();
+  if (now - P.lastPosLog > 30000) {
+    P.lastPosLog = now;
+    log('pos', Math.round(P.posSec) + '/' + Math.round(P.durSec) + ' s raw t=' + t + ' mode ' + P.timeMode + ' off ' + off + ' state ' + P.state);
+  }
+}
+
+// ---------- player events ----------
+const events = {
+  onTime(ms: number) {
+    if (P.state === 'idle') return;
+    const off = P.stream ? P.stream.offsetSec : 0;
+    const t = ms / 1000;
+    const L = P.seg;
+    if (L) {
+      // OnCurrentPlayTime restarts at ~0 per segment; handle PTS-continuous time as well
+      const i = P.segIdx;
+      // a stray 0 before a ResumePlay offset took effect must not rewind the position
+      if (t + 1 < P.segOff && (P.state === 'buffering' || P.state === 'loading')) return;
+      if (P.timeMode !== 'abs' && i > 0 && t > L.durs[i] + 2) {
+        P.timeMode = 'abs';
+        log('player', 'segment time is absolute (t=' + t + ' in segment ' + i + ')');
+      }
+      P.posSec = P.timeMode === 'abs' ? t : L.starts[i] + t;
+      updateCue();
+      if (P.state === 'buffering' || P.state === 'loading') setState('playing');
+      seekArrived();
+      updateOsd(true);
+      return;
+    }
+    if (!P.timeMode && ms > 0) {
+      P.timeMode = off > 0 && t > off * 0.5 ? 'abs' : 'rel';
+      log('player', 'time mode ' + P.timeMode + ' (first t=' + t + ' offset=' + off + ')');
+    }
+    P.posSec = P.timeMode === 'abs' ? t : off + t;
+    P.timesSincePlay++;
+    selfCheck(t, off);
+    updateCue();
+    if (P.state === 'buffering' || P.state === 'loading') setState('playing');
+    seekArrived();
+    updateOsd(true);
+  },
+  onDuration(ms: number) {
+    log('player', 'duration ' + ms);
+    if (!P.durSec && ms > 0) P.durSec = ms / 1000 + (P.stream ? P.stream.offsetSec : 0);
+  },
+  onBuffering(active: boolean) {
+    const t = new Date().getTime();
+    if (active && !P.bufStart) {
+      P.bufStart = t;
+      P.bufCount++;
+    } else if (!active && P.bufStart) {
+      P.bufLastMs = t - P.bufStart;
+      P.bufStart = 0;
+    }
+    if (active) setState('buffering');
+    else if (P.state === 'buffering' || P.state === 'loading') setState('playing');
+  },
+  onEnded() {
+    if (P.state === 'idle' || P.state === 'ended') return;
+    const L = P.seg;
+    if (L && P.segIdx < L.urls.length - 1) {
+      // next segment; Play() inside the plugin callback does not work -> short timeout
+      clearTimeout(P.segTimer);
+      P.segTimer = setTimeout(nextSegment, config.segmentGapMs);
+      return;
+    }
+    log('player', 'ended at ' + Math.round(P.posSec));
+    P.state = 'ended';
+    if (P.durSec) P.posSec = P.durSec;
+    finish();
+    back();
+  },
+  onError(msg: string, code?: number) {
+    if (P.state === 'idle' || P.state === 'error') return;
+    const s = P.stream;
+    if (code === 2 && s && s.method !== 'DirectPlay') {
+      // known limitation: the server's VAAPI encoder sets SPS constraint_set4_flag -> decoder error 2
+      msg = s.videoTranscode
+        ? t('videoNotSupported') + ' (VAAPI)'
+        : t('videoNotSupported');
+    }
+    P.error = msg;
+    log('player', 'ERROR ' + msg + ' url=' + P.url);
+    setState('error');
+    finish();
+    toast(msg, 'error', 7000);
+    back();
+  },
+};
+
+function setState(s: PState): void {
+  if (P.state === s) return;
+  P.state = s;
+  if (s === 'playing' && P.subsAfterStart) {
+    P.subsAfterStart = false;
+    timedJs('subtitles start', startTextSubs);
+  }
+  if (s === 'playing' && !P.infoLogged && P.stream) {
+    P.infoLogged = true;
+    timedJs('play info', function () {
+      const r = infoRows();
+      const parts: string[] = [];
+      for (let i = 0; i < r.length; i++) parts.push(r[i][0] + ': ' + r[i][1]);
+      log('play info', parts.join(' | '));
+    });
+  }
+  updateOsd();
+  if (s === 'paused') showOsd();
+}
+
+// ---------- control ----------
+/** indexes for the server: audio always, subtitles only when they must be burned in (image) */
+function serverTracks(sel: TrackSel): { audio: number; sub: number; noDirect?: boolean } {
+  const sub = find(P.ms || undefined, sel.sub);
+  return { audio: sel.audio, sub: sub && !isTextSub(sub) ? sel.sub : -1 };
+}
+
+/** first PlaybackInfo: pick tracks; direct play cannot switch audio / burn subtitles -> ask again */
+function withTracks(pi: PlaybackInfo, ticks: number): PlaybackInfo | Promise<PlaybackInfo> {
+  const ms = pi && pi.MediaSources ? pi.MediaSources[0] : undefined;
+  if (!ms) return pi;
+  P.ms = ms;
+  if (!P.sel) {
+    const m2 = ms;
+    timedJs('track selection', function () {
+      P.sel = chooseTracks(P.item!, m2);
+    });
+  }
+  const tp = serverTracks(P.sel!);
+  const audios = streamsOf(ms, 'Audio');
+  const otherAudio = audios.length > 1 && tp.audio >= 0 && ms.DefaultAudioStreamIndex !== undefined && tp.audio !== ms.DefaultAudioStreamIndex;
+  if (ms.SupportsDirectPlay && (otherAudio || tp.sub >= 0)) {
+    log('tracks', 'direct play cannot ' + (tp.sub >= 0 ? 'burn subtitles' : 'switch audio') + ' -> server stream');
+    return api.playbackInfo(P.itemId, ticks, { audio: tp.audio, sub: tp.sub, noDirect: true });
+  }
+  return pi;
+}
+
+/** text subtitles are drawn by the app */
+function startTextSubs(): void {
+  const sel = P.sel;
+  const ms = P.ms;
+  const sub = ms && sel ? find(ms, sel.sub) : null;
+  if (!sub || !isTextSub(sub) || !ms) {
+    P.subKey = '';
+    clearSubs();
+    onSubsProgress();
+    return;
+  }
+  const key = P.itemId + ':' + ms.Id + ':' + sub.Index;
+  if (key === P.subKey) return;
+  P.subKey = key;
+  loadSubs(subsUrl(P.itemId, ms.Id, sub.Index), P.posSec);
+}
+
+function restartAt(t: number): void {
+  const s = P.stream;
+  app.platform.player.stop();
+  if (s) api.stopEncoding(s.playSessionId);
+  P.posSec = t;
+  start(t);
+}
+
+function onTrackPick(kind: 'audio' | 'sub', index: number): void {
+  const sel = P.sel;
+  const ms = P.ms || undefined;
+  if (!sel || !P.item) return;
+  if (kind === 'audio') {
+    if (index === sel.audio) return;
+    sel.audio = index;
+    saveChoice(P.item, ms, sel);
+    log('tracks', 'audio -> ' + index + ', restart at ' + Math.round(P.posSec));
+    restartAt(P.posSec);
+    return;
+  }
+  if (index === sel.sub) return;
+  const before = find(ms, sel.sub);
+  const after = find(ms, index);
+  sel.sub = index;
+  saveChoice(P.item, ms, sel);
+  log('tracks', 'subtitles -> ' + index);
+  if ((before && !isTextSub(before)) || (after && !isTextSub(after))) restartAt(P.posSec); // burn-in changes
+  else startTextSubs();
+}
+
+// ---------- warm-up: the native Play() of an HLS stream BLOCKS the whole JS engine until the server
+// delivers the first segment (35 s for a fresh video transcode on the TV: BACK dead). So the app
+// waits for it asynchronously first: playlist (async XHR) -> first segment URL -> GET until the
+// response headers arrive (Jellyfin sends them once the segment is transcoded), abort the body,
+// THEN Play(). BACK / STOP during the wait cancel it (finish()).
+const WARM_TIMEOUT_MS = 90000;
+
+function warmEnd(): void {
+  P.warming = false;
+  P.warmAbort = null;
+  clearInterval(P.warmTimer);
+}
+
+function warmTick(): void {
+  if (P.warming) renderBusy();
+}
+
+/** first media segment of a playlist text (follows one master -> variant level) */
+function firstUri(text: string, base: string): { uri: string; variant: boolean } {
+  // cheap line walk (indexOf), stops at the first media line - never a regex over the whole text
+  const variant = text.indexOf('#EXT-X-STREAM-INF') >= 0;
+  let pos = 0;
+  while (pos < text.length) {
+    let end = text.indexOf('\n', pos);
+    if (end < 0) end = text.length;
+    let a = pos;
+    let b = end;
+    while (a < b && text.charCodeAt(a) <= 32) a++;
+    while (b > a && text.charCodeAt(b - 1) <= 32) b--;
+    if (b > a && text.charAt(a) !== '#') return { uri: resolveUri(base, text.substring(a, b)), variant: variant };
+    pos = end + 1;
+  }
+  return { uri: '', variant: variant };
+}
+
+/**
+ * resolves when the first segment is ready on the server (or the warm-up could not tell: then the
+ * caller plays anyway); rejects on the 90 s timeout / cancel
+ */
+function warmup(gen: number, playlistUrl: string, text?: string, segUrl?: string): Promise<void> {
+  const t0 = new Date().getTime();
+  P.warming = true;
+  P.warmT0 = t0;
+  clearInterval(P.warmTimer);
+  P.warmTimer = setInterval(warmTick, 1000);
+  renderBusy();
+  let tPl = 0;
+  const getText = function (url: string, known?: string): Promise<string> {
+    if (known !== undefined) return Promise.resolve(known);
+    // never a full plugin playlist in JS (only the ~200 B JcInfo answer)
+    if (/\/(SamsungMapleFin|MapleFin|JellyCast)\/Hls\//.test(url) && url.indexOf('JcInfo=1') < 0) return Promise.resolve('');
+    return request('GET', url, {}, null, 30000).then((r) => r.text || '');
+  };
+  const findSeg: Promise<string> = segUrl
+    ? Promise.resolve(segUrl)
+    : getText(playlistUrl, text).then((t) => {
+      const f = firstUri(t, playlistUrl);
+      if (!f.variant || !f.uri) return f.uri;
+      return getText(f.uri).then((t2) => firstUri(t2, f.uri).uri);
+    });
+  return findSeg
+    .then((seg) => {
+      tPl = new Date().getTime() - t0;
+      if (gen !== P.gen) throw new Error('cancelled');
+      if (!seg) {
+        log('play', 'warmup: playlist ' + tPl + ' ms, no segment found -> Play');
+        return;
+      }
+      const w = waitHeaders(seg, WARM_TIMEOUT_MS - tPl);
+      P.warmAbort = w.abort;
+      return w.done.then((h) => {
+        log('play', 'warmup: playlist ' + tPl + ' ms, first segment headers ' + h.ms + ' ms (readyState ' + h.readyState + ', HTTP ' + h.status + ')');
+      });
+    })
+    .then(
+      () => {
+        warmEnd();
+        if (gen !== P.gen) throw new Error('cancelled');
+      },
+      (e: unknown) => {
+        warmEnd();
+        const m = errText(e);
+        if (m === 'cancelled' || gen !== P.gen) throw new Error('cancelled');
+        if (m === 'timeout') throw new Error(t('serverError') + ' (' + WARM_TIMEOUT_MS / 1000 + ' s)');
+        log('play', 'warmup failed (' + m + ') after ' + (new Date().getTime() - t0) + ' ms -> Play anyway');
+      },
+    );
+}
+
+/** the native Play() itself (still blocking, but the segment is ready now): log how long */
+function playNow(url: string, startSec: number, container: string): void {
+  const t0 = new Date().getTime();
+  P.playCallAt = t0;
+  P.timesSincePlay = 0;
+  app.platform.player.play(url, startSec, { container: container });
+  log('play', 'Play() returned in ' + (new Date().getTime() - t0) + ' ms');
+}
+
+function start(startSec: number): void {
+  const gen = ++P.gen;
+  P.infoLogged = false;
+  P.timeMode = '';
+  P.seekTarget = -1;
+  P.seg = null;
+  P.segIdx = 0;
+  P.error = '';
+  setState('loading');
+  showOsd();
+  const player = app.platform.player;
+  if (P.rawUrl) {
+    P.stream = null;
+    P.url = P.rawUrl;
+    player.play(P.rawUrl, startSec);
+    return;
+  }
+  const itemP: Promise<Item> = P.item ? Promise.resolve(P.item) : api.item(P.itemId);
+  itemP
+    .then((it) => {
+      if (gen !== P.gen) return null;
+      if (!P.item) {
+        P.item = it;
+        renderStatic();
+      }
+      P.durSec = ticksToSec(it.RunTimeTicks);
+      // segments / direct play position themselves; only progressive fallbacks need StartTimeTicks
+      const ticks = activeMode() === 'segments' ? 0 : Math.floor(startSec * TICKS_PER_SEC);
+      return api.playbackInfo(P.itemId, ticks, P.sel ? serverTracks(P.sel) : undefined).then((pi) => withTracks(pi, ticks));
+    })
+    .then((pi) => {
+      if (!pi || gen !== P.gen) return;
+      if (pi.ErrorCode) throw new Error(t('serverError') + ' (' + pi.ErrorCode + ')');
+      const sel = P.sel!;
+      const tp = serverTracks(sel);
+      const s = buildStream(P.itemId, pi, startSec, { audio: tp.audio, burnSub: tp.sub });
+      // text subtitles only once the picture runs: their download + parse must never delay Play()
+      const ss = P.ms && P.sel ? find(P.ms, P.sel.sub) : null;
+      if (ss && isTextSub(ss)) P.subsAfterStart = true;
+      else startTextSubs(); // none / burned in: just clears
+      if (tp.sub >= 0 && activeMode() === 'segments') log('tracks', 'burned-in subtitles in segments mode may not work');
+      if (!s) throw new Error(t('noCompatibleStream'));
+      P.stream = s;
+      P.posSec = startSec;
+      P.url = resolveStreamUrl(s);
+      log('play', s.method + ' mode=' + modeLabel() + ' start=' + startSec + ' url=' + P.url);
+      if (s.segments) {
+        return fetchSegments(P.url).then((list) => {
+          if (gen !== P.gen) return;
+          P.seg = list;
+          if (list.total > 1) P.durSec = list.total;
+          log('play', list.urls.length + ' segments, ' + Math.round(list.total) + ' s');
+          playAt(startSec);
+          report('start');
+        });
+      }
+      if (s.startTag) {
+        // trimmed plugin playlist: exact start of its first segment (keyframe-aligned, <= startSec)
+        const url = P.url.split('|')[0];
+        const asked = startSec;
+        // JcInfo=1: only this fetch gets the #EXT-X-JELLYCAST-START tag (the TV's HLS parser rejects it)
+        return request('GET', url + '&JcInfo=1', {}, null, 20000).then(
+          (r) => {
+            if (gen !== P.gen) return;
+            const m = /#EXT-X-JELLYCAST-START:([0-9.]+)/.exec(r.text || '');
+            const seq = /#EXT-X-MEDIA-SEQUENCE:([0-9]+)/.exec(r.text || '');
+            const hasParam = url.indexOf('JcStartSec=') >= 0;
+            let resumeAt = 0;
+            if (m) {
+              s.offsetSec = parseFloat(m[1]);
+              log('play', 'resume: trimmed playlist (seq ' + (seq ? seq[1] : '?') + ') starts at ' + s.offsetSec + ' s, asked ' + asked + ' s -> Play');
+              P.posSec = s.offsetSec;
+            } else {
+              // NOT trimmed (old plugin / param lost): fall back to native ResumePlay on the full playlist
+              s.offsetSec = 0;
+              resumeAt = asked;
+              log('play', 'WARN resume: playlist NOT trimmed (HTTP ' + r.status + ', JcStartSec in url: ' + hasParam + ', seq ' + (seq ? seq[1] : '?') + ') -> ResumePlay ' + asked);
+              reportError('resume', new Error('playlist not trimmed'));
+            }
+            P.expectSec = asked;
+            // trimmed: its first segment is the one Play() waits for; untrimmed: ResumePlay seeks anyway
+            const ready: Promise<void> = m ? warmup(gen, url, r.text || '') : Promise.resolve();
+            return ready.then(() => {
+              if (gen !== P.gen) return;
+              playNow(P.url, resumeAt, s.container);
+              report('start');
+              updateOsd();
+            });
+          },
+          (e: unknown) => {
+            if (gen !== P.gen) return;
+            s.offsetSec = 0;
+            log('play', 'WARN resume: playlist fetch failed (' + errText(e) + ') -> ResumePlay ' + asked);
+            P.expectSec = asked;
+            playNow(P.url, asked, s.container);
+            report('start');
+          },
+        );
+      }
+      P.expectSec = startSec;
+      const pu = P.url.split('|')[0];
+      // plugin 0.1.4+: JcInfo=1 answers only the first segment (~200 B). A FULL playlist is never
+      // fetched in JS (up to 900 KB: fetching/parsing it froze the TV for ~10 s): without the
+      // feature (old plugin, Jellyfin's own HLS modes) there is no warm-up
+      if (s.hls && !s.playerStartSec && streamEnv.pluginStart && pu.indexOf(streamEnv.pluginBase + '/Hls/') >= 0) {
+        return warmup(gen, pu + '&JcInfo=1').then(() => {
+          if (gen !== P.gen) return;
+          playNow(P.url, s.playerStartSec, s.container);
+          report('start');
+          updateOsd();
+        });
+      }
+      playNow(P.url, s.playerStartSec, s.container);
+      report('start');
+      updateOsd();
+      return undefined;
+    })
+    .then(undefined, (e: unknown) => {
+      if (gen !== P.gen || errText(e) === 'cancelled') return;
+      events.onError(errText(e));
+    });
+}
+
+/** stop the native player + tell the server (position, stop transcode) */
+function finish(): void {
+  if (P.itemId) cachedApi.forget(itemKey(P.itemId)); // resume position changed
+  P.gen++;
+  if (P.warmAbort) {
+    log('play', 'warmup cancelled after ' + (new Date().getTime() - P.warmT0) + ' ms');
+    P.warmAbort();
+  }
+  warmEnd();
+  clearTimers();
+  try {
+    app.platform.player.stop();
+  } catch (e) {
+    reportError('player stop', e);
+  }
+  const s = P.stream;
+  if (s) {
+    report('stopped');
+    if (s.method !== 'DirectPlay') api.stopEncoding(s.playSessionId).then(undefined, () => {});
+  }
+  P.stream = null;
+  P.seg = null;
+}
+
+/** 'segments' mode: play the segment containing media time t, starting at the right offset */
+function playAt(t: number): void {
+  const L = P.seg;
+  if (!L) return;
+  const i = segmentAt(L, t);
+  const off = Math.max(0, t - L.starts[i]);
+  P.segIdx = i;
+  P.segOff = off >= 1 ? Math.floor(off) : 0;
+  P.posSec = L.starts[i] + off;
+  setState('buffering');
+  log('segment', i + '/' + L.urls.length + (off >= 1 ? ' @' + Math.floor(off) + 's' : ''));
+  const gen = P.gen;
+  warmup(gen, '', undefined, L.urls[i]).then(
+    () => {
+      if (gen !== P.gen || P.seg !== L) return;
+      playNow(L.urls[i], off >= 1 ? Math.floor(off) : 0, 'ts');
+    },
+    (e: unknown) => {
+      if (gen !== P.gen || errText(e) === 'cancelled') return;
+      events.onError(errText(e));
+    },
+  );
+}
+
+function nextSegment(): void {
+  const L = P.seg;
+  if (!L || P.state === 'idle') return;
+  app.platform.player.stop();
+  P.segIdx++;
+  P.segOff = 0;
+  P.posSec = L.starts[P.segIdx];
+  setState('buffering');
+  log('segment', P.segIdx + '/' + L.urls.length);
+  app.platform.player.play(L.urls[P.segIdx], 0, { container: 'ts' });
+}
+
+function togglePause(): void {
+  const pl = app.platform.player;
+  if (P.state === 'paused') {
+    pl.resume();
+    setState('playing');
+    showOsd();
+  } else if (P.state === 'playing' || P.state === 'buffering') {
+    pl.pause();
+    setState('paused');
+    report('progress');
+  }
+}
+
+// ---------- playback info panel ----------
+
+function qp(url: string, key: string): string {
+  const m = new RegExp('[?&]' + key + '=([^&|]*)', 'i').exec(url);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+function kbps(b: number | undefined): string {
+  return b ? Math.round(b / 1000) + ' kb/s' : '?';
+}
+
+function infoRows(): [string, string][] {
+  const s = P.stream;
+  const ms = P.ms;
+  const rows: [string, string][] = [];
+  const url = P.url || '';
+  rows.push(['Method', s ? s.method + (s.videoTranscode ? ' (video encoded)' : '') : P.rawUrl ? 'URL' : '-']);
+  rows.push(['Stream mode', modeLabel() + (s ? (s.segments ? ' (segments)' : s.hls ? ' (native HLS)' : ' (progressive)') : '')]);
+  const tr = qp(url, 'TranscodeReasons');
+  rows.push(['Transcode reasons', tr || '-']);
+  const streams = (ms && ms.MediaStreams) || [];
+  let v = null as null | (typeof streams)[0];
+  for (let i = 0; i < streams.length; i++) if (streams[i].Type === 'Video') {
+    v = streams[i];
+    break;
+  }
+  rows.push(['Source', (ms ? (ms.Container || '?') + ', ' + kbps(ms.Bitrate) : '-')]);
+  if (v) {
+    rows.push(['Source video', (v.Codec || '?') + ' ' + (v.Profile || '') + (v.Level ? ' L' + v.Level : '') + ', ' + (v.Width || '?') + 'x' + (v.Height || '?') +
+      ', ' + (v.RealFrameRate || v.AverageFrameRate ? Math.round((v.RealFrameRate || v.AverageFrameRate || 0) * 100) / 100 + ' fps' : '? fps') +
+      ', ' + kbps(v.BitRate) + (v.BitDepth ? ', ' + v.BitDepth + ' bit' : '') + (v.VideoRangeType || v.VideoRange ? ', ' + (v.VideoRangeType || v.VideoRange) : '')]);
+  }
+  const a = ms && P.sel ? find(ms, P.sel.audio) : null;
+  rows.push(['Audio', a ? (a.Codec || '?') + ', ' + (a.ChannelLayout || (a.Channels ? a.Channels + ' ch' : '?')) + ', ' + (a.Language || '?') + ', ' + kbps(a.BitRate) : '-']);
+  const sub = ms && P.sel ? find(ms, P.sel.sub) : null;
+  rows.push(['Subtitles', sub ? (sub.DisplayTitle || sub.Language || '#' + sub.Index) + (isTextSub(sub) ? ' (text, drawn by the app)' : ' (burned in by the server)') + ', mode ' + subMethod() : 'off (mode ' + subMethod() + ')']);
+  if (s && s.method !== 'DirectPlay') {
+    const vc = qp(url, 'VideoCodec');
+    rows.push(['Server sends', (s.videoTranscode ? 'video ' + (vc || 'h264') + ' encoded' : 'video copied') + ', audio ' + (qp(url, 'AudioCodec') || '?') +
+      (qp(url, 'TranscodingMaxAudioChannels') ? ' max ' + qp(url, 'TranscodingMaxAudioChannels') + ' ch' : '') +
+      (qp(url, 'MaxStreamingBitrate') ? ', limit ' + Math.round(Number(qp(url, 'MaxStreamingBitrate')) / 1000000) + ' Mb/s' : '') +
+      (qp(url, 'SegmentLength') ? ', segments ' + qp(url, 'SegmentLength') + ' s' : '')]);
+  }
+  rows.push(['Stream start', s ? (s.startTag ? 'trimmed playlist from ' + s.offsetSec + ' s' : 'offset ' + s.offsetSec + ' s') : '-']);
+  rows.push(['Position', fmtTime(P.posSec) + ' / ' + fmtTime(P.durSec) + ' (time: ' + (P.timeMode || '?') + ')' + (P.seg ? ', segment ' + (P.segIdx + 1) + '/' + P.seg.urls.length : '')]);
+  rows.push(['Buffering', P.bufCount + 'x' + (P.bufLastMs ? ', last ' + (P.bufLastMs / 1000).toFixed(1) + ' s' : '') + (P.bufStart ? ' (now)' : '')]);
+  rows.push(['Native jump', P.jumpBroken ? 'broken (restart)' : 'ok (forward only)']);
+  rows.push(['TV memory', playerHooks.mem() || '?']);
+  rows.push(['Server session', P.sess || '...']);
+  return rows;
+}
+
+const infoProvider = {
+  rows: infoRows,
+  slowTick: function (): void {
+    api.sessions(settings.deviceId).then(
+      (list) => {
+        let t = null as null | NonNullable<SessionInfo['TranscodingInfo']>;
+        for (let i = 0; i < (list || []).length; i++) if (list[i].TranscodingInfo) t = list[i].TranscodingInfo || null;
+        if (!t) {
+          P.sess = 'no transcoding';
+          return;
+        }
+        P.sess = (t.IsVideoDirect ? 'video direct' : 'video ' + (t.VideoCodec || '?')) + ', ' + (t.IsAudioDirect ? 'audio direct' : 'audio ' + (t.AudioCodec || '?')) +
+          (t.Framerate ? ', ' + t.Framerate + ' fps' : '') + (t.CompletionPercentage ? ', ' + Math.round(t.CompletionPercentage) + '%' : '') +
+          ', ' + (t.HardwareAccelerationType || 'CPU') + (t.Bitrate ? ', ' + kbps(t.Bitrate) : '');
+      },
+      () => {
+        P.sess = 'request failed';
+      },
+    );
+  },
+};
+
+// ---------- seek preview ----------
+// LEFT/RIGHT/FF/RW only move a target marker (video keeps playing); OK commits ONE seek, RETURN
+// cancels, 5 s without keys cancels. Quick repeats in one direction accelerate the step.
+const PREVIEW_IDLE_MS = 5000;
+const REPEAT_GAP_MS = 1500;
+
+function seekStep(dir: number, big: boolean): number {
+  const now = new Date().getTime();
+  if (dir === P.seekDir && now - P.seekLastKey < REPEAT_GAP_MS) P.seekRepeat++;
+  else P.seekRepeat = 0;
+  P.seekDir = dir;
+  P.seekLastKey = now;
+  P.seekBig = big;
+  return stepFor(P.seekRepeat, big);
+}
+
+function stepFor(n: number, big: boolean): number {
+  if (big) return n < 2 ? 60 : n < 5 ? 120 : 300;
+  return n < 3 ? 10 : n < 6 ? 30 : 60;
+}
+
+function seekBy(delta: number): void {
+  if (P.state === 'loading' || (!P.stream && !P.rawUrl)) return;
+  const base = P.seekTarget >= 0 ? P.seekTarget : P.posSec;
+  seekTo(base + delta, delta);
+}
+
+/**
+ * move the preview target (no seek yet). Coalesced: the marker / bubble render runs once in the
+ * next tick however many key repeats arrived; the thumbnail swaps in a tick of its own (never in
+ * the same paint as the marker: one dirty box each).
+ */
+function seekTo(target: number, delta?: number): void {
+  const max = P.durSec ? P.durSec - 5 : target;
+  const first = P.seekTarget < 0;
+  P.seekTarget = clamp(target, 0, Math.max(0, max));
+  P.seekDelta = delta || 0;
+  clearTimeout(P.seekTimer);
+  P.seekTimer = setTimeout(cancelSeek, PREVIEW_IDLE_MS);
+  if (first) {
+    P.seekKeyT0 = new Date().getTime();
+    showOsd();
+    renderStatic();
+    thOpen();
+    thWant();
+    return;
+  }
+  if (!P.renderPending) {
+    P.renderPending = true;
+    P.seekKeyT0 = new Date().getTime();
+    setTimeout(renderPreview, 0);
+  }
+}
+
+function renderPreview(): void {
+  P.renderPending = false;
+  if (P.seekTarget < 0) return;
+  const t0 = new Date().getTime();
+  renderTime();
+  clearTimeout(P.osdTimer); // the preview keeps the OSD up (seekTimer cancels)
+  const js = new Date().getTime() - t0;
+  const k0 = P.seekKeyT0;
+  setTimeout(function () {
+    log('perf', 'seek preview marker: js ' + js + ' ms, settled ' + (new Date().getTime() - k0) + ' ms after key');
+  }, 0);
+  thWant();
+}
+
+function endPreview(keepThumb?: boolean): void {
+  P.seekTarget = -1;
+  P.seekRepeat = 0;
+  P.seekDir = 0;
+  P.renderPending = false;
+  clearTimeout(P.seekTimer);
+  if (!keepThumb) thHide();
+  renderStatic();
+}
+
+/** RETURN / idle: drop the preview, nothing seeks */
+function cancelSeek(): void {
+  if (P.seekTarget < 0) return;
+  log('seek', 'preview cancelled');
+  endPreview();
+  showOsd();
+}
+
+// ---------- trickplay thumbnails (single cropped JPEGs from the plugin, never the 3200x1460 sheets) ----------
+// A pool of TH_N <img> in ONE fixed box (centred above the bar): every slot keeps its decoded
+// thumbnail; showing one = visibility swap of two images in that box (one small repaint, no node
+// churn). Cached targets show at once; uncached load after a 150 ms rest, at most 2 in flight
+// (stale ones cancelled), plus prefetch of the next targets in the current direction.
+const TH_N = 12;
+const TH_REST_MS = 150;
+const TH_MAX_LOADING = 2;
+
+interface ThSlot {
+  el: HTMLImageElement | null;
+  idx: number;
+  ready: boolean;
+  t0: number;
+  used: number;
+}
+
+const TH = {
+  made: false,
+  slots: [] as ThSlot[],
+  shown: -1,
+  wanted: -1,
+  rest: 0 as unknown as ReturnType<typeof setTimeout>,
+  poll: 0 as unknown as ReturnType<typeof setTimeout>,
+  boxSet: false,
+};
+
+function trickInfo(it: Item | null): void {
+  P.trick = null;
+  if (!it || !it.Trickplay || !streamEnv.pluginTrickplay) return;
+  for (const ms in it.Trickplay) {
+    const widths = it.Trickplay[ms];
+    let best = 0;
+    for (const w in widths) if (!best || Number(w) < best) best = Number(w);
+    if (best) {
+      P.trick = { msId: ms, width: best, info: widths[String(best)] };
+      return;
+    }
+  }
+}
+
+/** item from Home rows has no Trickplay field: fetch it once (only when the plugin can crop) */
+function ensureTrick(): void {
+  if (!streamEnv.pluginTrickplay || !P.itemId || P.rawUrl) return;
+  if (P.item && P.item.Trickplay) {
+    trickInfo(P.item);
+    return;
+  }
+  const id = P.itemId;
+  api.item(id).then(
+    (it) => {
+      if (P.itemId === id) trickInfo(it);
+    },
+    () => {},
+  );
+}
+
+function trickUrl(idx: number): string {
+  const t = P.trick as { msId: string; width: number; info: TrickplayInfo };
+  const i = t.info;
+  return settings.server + streamEnv.pluginBase + '/Trickplay/' + P.itemId + '/' + t.width + '/' + idx + '.jpg?MediaSourceId=' + encodeURIComponent(t.msId) +
+    '&w=' + i.Width + '&h=' + i.Height + '&tx=' + (i.TileWidth || 10) + '&ty=' + (i.TileHeight || 10) + '&ApiKey=' + settings.token;
+}
+
+function thIdx(sec: number): number {
+  const t = P.trick;
+  if (!t) return -1;
+  return Math.max(0, Math.min(t.info.ThumbnailCount - 1, Math.floor((Math.max(0, sec) * 1000) / (t.info.Interval || 10000))));
+}
+
+/** the pool + the fixed box (once per item) */
+function thOpen(): void {
+  const t = P.trick;
+  if (!t) return;
+  if (!TH.made) {
+    TH.made = true;
+    let h = '';
+    for (let i = 0; i < TH_N; i++) h += '<img id="p-th' + i + '" style="left:0px;top:0px;visibility:hidden">';
+    setHtml(byId('p-thumb'), h);
+    for (let j = 0; j < TH_N; j++) TH.slots.push({ el: byId('p-th' + j) as HTMLImageElement | null, idx: -1, ready: false, t0: 0, used: 0 });
+  }
+  if (!TH.boxSet) {
+    TH.boxSet = true;
+    const w = t.info.Width || t.width;
+    const h2 = t.info.Height || Math.round((t.width * 9) / 16);
+    move(byId('p-thumb'), Math.round((960 - w) / 2), OY + TRACK.y - 48 - h2, w, h2);
+  }
+  // around the start position: current place + one step either way
+  thRequest(thIdx(P.posSec), false);
+  thRequest(thIdx(P.posSec + 10), false);
+  thRequest(thIdx(P.posSec - 10), false);
+}
+
+function thFind(idx: number): number {
+  for (let i = 0; i < TH.slots.length; i++) if (TH.slots[i].idx === idx) return i;
+  return -1;
+}
+
+function thLoadingCount(): number {
+  let n = 0;
+  for (let i = 0; i < TH.slots.length; i++) if (TH.slots[i].idx >= 0 && !TH.slots[i].ready) n++;
+  return n;
+}
+
+function thFree(sl: ThSlot): void {
+  sl.idx = -1;
+  sl.ready = false;
+  if (sl.el && sl.el.getAttribute('src')) sl.el.src = '';
+}
+
+/** start loading idx into a slot (urgent: may cancel a stale load) */
+function thRequest(idx: number, urgent: boolean): void {
+  if (idx < 0 || !P.trick || !TH.made || thFind(idx) >= 0) return;
+  if (thLoadingCount() >= TH_MAX_LOADING) {
+    if (!urgent) return;
+    for (let i = 0; i < TH.slots.length; i++) {
+      const sl = TH.slots[i];
+      if (sl.idx >= 0 && !sl.ready && sl.idx !== TH.wanted) {
+        thFree(sl);
+        break;
+      }
+    }
+    if (thLoadingCount() >= TH_MAX_LOADING) return;
+  }
+  // victim: an empty slot, else the least recently used ready one that is not on screen
+  let v = -1;
+  for (let i = 0; i < TH.slots.length; i++) {
+    const sl = TH.slots[i];
+    if (i === TH.shown || (sl.idx >= 0 && !sl.ready)) continue;
+    if (sl.idx < 0) {
+      v = i;
+      break;
+    }
+    if (v < 0 || sl.used < TH.slots[v].used) v = i;
+  }
+  if (v < 0) return;
+  const s2 = TH.slots[v];
+  if (!s2.el) return;
+  s2.idx = idx;
+  s2.ready = false;
+  s2.t0 = new Date().getTime();
+  s2.el.src = trickUrl(idx);
+  thArmPoll();
+}
+
+function thArmPoll(): void {
+  clearTimeout(TH.poll);
+  TH.poll = setTimeout(thPoll, 60);
+}
+
+function thPoll(): void {
+  const now = new Date().getTime();
+  let loading = false;
+  for (let i = 0; i < TH.slots.length; i++) {
+    const sl = TH.slots[i];
+    if (sl.idx < 0 || sl.ready || !sl.el) continue;
+    if (sl.el.complete) {
+      sl.ready = true;
+      log('perf', 'thumb ' + sl.idx + ' loaded in ' + (now - sl.t0) + ' ms');
+      if (sl.idx === TH.wanted) thShow(i);
+    } else if (now - sl.t0 > 4000) thFree(sl);
+    else loading = true;
+  }
+  if (P.seekTarget >= 0) thPrefetch();
+  if (loading || thLoadingCount()) thArmPoll();
+}
+
+/** the next 2 targets in the current direction, with the acceleration's next step sizes */
+function thPrefetch(): void {
+  if (P.seekTarget < 0 || !P.seekDelta) return;
+  const dir = P.seekDelta > 0 ? 1 : -1;
+  const s1 = stepFor(P.seekRepeat + 1, P.seekBig);
+  const s2 = stepFor(P.seekRepeat + 2, P.seekBig);
+  thRequest(thIdx(P.seekTarget + dir * s1), false);
+  thRequest(thIdx(P.seekTarget + dir * (s1 + s2)), false);
+}
+
+/** show slot i in a tick of its own (separate paint from the marker) */
+function thShow(i: number): void {
+  setTimeout(function () {
+    if (P.seekTarget < 0 && !P.seekPending) return;
+    const sl = TH.slots[i];
+    if (!sl || !sl.ready || sl.idx !== TH.wanted || TH.shown === i) return;
+    const t0 = new Date().getTime();
+    if (TH.shown >= 0) vis(TH.slots[TH.shown].el, false);
+    vis(sl.el, true);
+    TH.shown = i;
+    sl.used = t0;
+    vis(byId('p-thumb'), true);
+    const js = new Date().getTime() - t0;
+    setTimeout(function () {
+      log('perf', 'thumb ' + sl.idx + ' shown: js ' + js + ' ms, settled ' + (new Date().getTime() - t0) + ' ms');
+    }, 0);
+  }, 0);
+}
+
+/** the target changed: cached -> show now; else load after a short rest (stale wishes replaced) */
+function thWant(): void {
+  if (!P.trick || !TH.made || P.seekTarget < 0) return;
+  const idx = thIdx(P.seekTarget);
+  TH.wanted = idx;
+  clearTimeout(TH.rest);
+  const i = thFind(idx);
+  if (i >= 0 && TH.slots[i].ready) {
+    thShow(i);
+    thPrefetch();
+    return;
+  }
+  TH.rest = setTimeout(function () {
+    if (P.seekTarget < 0 || TH.wanted !== idx) return;
+    thRequest(idx, true);
+    thPrefetch();
+  }, TH_REST_MS);
+}
+
+function thHide(): void {
+  clearTimeout(TH.rest);
+  TH.wanted = -1;
+  vis(byId('p-thumb'), false);
+  if (TH.shown >= 0) vis(TH.slots[TH.shown].el, false);
+  TH.shown = -1;
+}
+
+/** leaving the player / new item: free every decoded thumbnail */
+function thRelease(): void {
+  thHide();
+  clearTimeout(TH.poll);
+  for (let i = 0; i < TH.slots.length; i++) thFree(TH.slots[i]);
+  TH.boxSet = false;
+}
+
+// ---------- commit ----------
+
+/** seek in progress (OK pressed): status text, frozen thumb, time-to-first-frame log */
+function seekStarted(target: number, how: string): void {
+  P.seekPending = true;
+  P.seekPendingTarget = target;
+  P.seekOkT0 = new Date().getTime();
+  P.seekHow = how;
+  subsFocus(target); // that part of the subtitles is parsed next
+  if (how.indexOf('native') < 0) P.posSec = target; // native: the time updates tell when it moved
+  showOsd();
+  renderStatic();
+}
+
+/** called from the time updates: first frame at (near) the new position */
+function seekArrived(): void {
+  if (!P.seekPending || Math.abs(P.posSec - P.seekPendingTarget) > 20) return;
+  P.seekPending = false;
+  log('perf', 'seek: OK -> first frame at the new position ' + (new Date().getTime() - P.seekOkT0) + ' ms (' + P.seekHow + ')');
+  thHide();
+  renderStatic();
+  showOsd();
+}
+
+/** OK: ONE seek to the preview target */
+function commitSeek(): void {
+  const target = P.seekTarget;
+  const s = P.stream;
+  if (target >= 0 && !s && P.rawUrl) {
+    // raw URL (remote 'play' command): native relative jump
+    endPreview();
+    app.platform.player.jump(Math.round(target - P.posSec));
+    showOsd();
+    return;
+  }
+  if (target < 0 || !s) {
+    endPreview();
+    return;
+  }
+  const delta = Math.round(target - P.posSec);
+  endPreview(true); // the target thumbnail stays (frozen) until the new picture arrives
+  if (s.segments && P.seg) {
+    log('seek', 'to ' + Math.round(target) + ': segment switch');
+    clearTimeout(P.segTimer);
+    app.platform.player.stop();
+    seekStarted(target, 'segment');
+    playAt(target);
+    return;
+  }
+  // native jump only FORWARD (backward native HLS jumps are ineffective on the TV) and while it works
+  const settled = P.state === 'playing' && (P.timesSincePlay >= 3 || config.jumpSafeMs === 0) && new Date().getTime() - P.playCallAt > config.jumpSafeMs;
+  if (s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && !settled) {
+    log('seek', 'native jump unsafe (state ' + P.state + ', ' + P.timesSincePlay + ' time updates, ' + (new Date().getTime() - P.playCallAt) + ' ms since Play) -> restart');
+  }
+  if (s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && settled) {
+    log('seek', 'native forward +' + delta + ' s to ' + Math.round(target));
+    seekStarted(target, 'native forward');
+    app.platform.player.jump(delta);
+    if (s.hls) {
+      P.jumpTarget = target;
+      clearTimeout(P.jumpCheckTimer);
+      P.jumpCheckTimer = setTimeout(checkJump, 3000);
+    }
+    return;
+  }
+  if (s.canJump && delta === 0) {
+    thHide();
+    return;
+  }
+  restartAtTarget(target, delta < 0 ? 'restart (backward)' : P.jumpBroken ? 'restart (jump broken)' : 'restart');
+}
+
+/** stop first (no old picture continuing), then a new stream at the target (trimmed playlist) */
+function restartAtTarget(target: number, why: string): void {
+  const s = P.stream;
+  // never Stop() a player that was told to Play() < 3 s ago (native calls on an initialising player
+  // are what resets the TV): show the target now, do the restart when it is safe
+  const wait = config.restartSafeMs - (new Date().getTime() - P.playCallAt);
+  if (wait > 0) {
+    log('seek', why + ' to ' + Math.round(target) + ': player still starting, restart in ' + wait + ' ms');
+    seekStarted(target, why);
+    clearTimeout(P.restartTimer);
+    const gen = P.gen;
+    P.restartTimer = setTimeout(() => {
+      if (gen === P.gen) restartAtTarget(target, why);
+    }, wait);
+    return;
+  }
+  log('seek', why + ' to ' + Math.round(target));
+  app.platform.player.stop();
+  if (s) api.stopEncoding(s.playSessionId).then(undefined, () => {});
+  seekStarted(target, why);
+  start(target);
+}
+
+function checkJump(): void {
+  const s = P.stream;
+  if (!s || P.jumpTarget < 0 || P.state === 'idle') return;
+  const off = Math.abs(P.posSec - P.jumpTarget);
+  const target = P.jumpTarget;
+  P.jumpTarget = -1;
+  if (off > 20) {
+    P.jumpBroken = true;
+    log('seek', 'native forward jump ineffective after 3 s (pos ' + Math.round(P.posSec) + ', target ' + Math.round(target) + ') -> restart, no native jumps any more');
+    restartAtTarget(target, 'restart (jump ineffective)');
+  }
+}
+
+function stopAndBack(): void {
+  finish();
+  P.state = 'idle';
+  back();
+}
+
+export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string; sec?: number; start?: number; text?: string }) => string } = {
+  name: 'player',
+  header: false,
+  enter(p: ScreenParams, restore: boolean) {
+    P.active = true;
+    ensureRoot();
+    // video mode: transparent page, the OSD over the video plane
+    setVideoMode(true);
+    if (restore) return;
+    P.itemId = (p.id as string) || '';
+    P.item = (p.item as Item) || null;
+    P.rawUrl = (p.url as string) || '';
+    P.rawTitle = (p.title as string) || '';
+    P.sel = (p.sel as TrackSel) || null;
+    P.ms = null;
+    P.subKey = '';
+    P.posSec = (p.start as number) || 0;
+    P.durSec = P.item ? ticksToSec(P.item.RunTimeTicks) : 0;
+    P.cueIdx = -1;
+    P.osdSec = -1;
+    P.state = 'idle';
+    P.seekTarget = -1;
+    P.seekPending = false;
+    applySubMethod(); // the subtitle setting applies from this start on
+    thRelease();
+    P.trick = null;
+    P.bufCount = 0;
+    P.bufLastMs = 0;
+    P.bufStart = 0;
+    P.sess = '';
+    setHtml(byId('p-subt'), '');
+    clearInterval(P.progressTimer);
+    P.progressTimer = setInterval(onProgressTick, config.progressIntervalMs);
+    start((p.start as number) || 0);
+    ensureTrick();
+  },
+  leave() {
+    P.active = false;
+    if (P.stream || P.state === 'playing' || P.state === 'buffering' || P.state === 'paused' || P.state === 'loading') finish();
+    P.state = 'idle';
+    clearTimers();
+    clearSubs();
+    closeTracks();
+    closePlayInfo();
+    P.osdVisible = false;
+    P.cueIdx = -1;
+    endPreview();
+    P.seekPending = false;
+    osdFocusBar();
+    thRelease();
+    vis(byId('p-osd'), false);
+    vis(byId('p-busy'), false);
+    setHtml(byId('p-subt'), '');
+    setVideoMode(false);
+  },
+  key(k: Key) {
+    if (P.osdFocus === 'btns' && P.osdVisible && P.seekTarget < 0 && osdButtonsKey(k)) return true;
+    switch (k) {
+      case 'enter':
+        if (P.seekTarget >= 0) {
+          commitSeek();
+          return true;
+        }
+        togglePause();
+        if (P.state !== 'paused') showOsd();
+        return true;
+      case 'pause':
+        togglePause();
+        if (P.state !== 'paused') showOsd();
+        return true;
+      case 'play':
+        if (P.state === 'paused') togglePause();
+        else showOsd();
+        return true;
+      case 'back':
+        if (P.seekTarget >= 0) cancelSeek();
+        else stopAndBack();
+        return true;
+      case 'stop':
+        stopAndBack();
+        return true;
+      case 'left':
+        seekBy(-seekStep(-1, false));
+        return true;
+      case 'right':
+        seekBy(seekStep(1, false));
+        return true;
+      case 'rw':
+        seekBy(-seekStep(-2, true));
+        return true;
+      case 'ff':
+        seekBy(seekStep(2, true));
+        return true;
+      case 'green':
+      case 'tools':
+        openTrackMenu();
+        return true;
+      case 'up':
+      case 'down':
+        // OSD up: UP/DOWN moves focus to the OSD buttons (the bar keeps LEFT/RIGHT = seek)
+        if (P.osdVisible && P.seekTarget < 0) {
+          P.osdFocus = 'btns';
+          barActive(P.bar, true);
+        }
+        showOsd();
+        return true;
+      case 'info':
+        showOsd();
+        return true;
+      default:
+        if (k.length === 1 && k >= '0' && k <= '9' && P.durSec) {
+          seekTo((P.durSec * Number(k)) / 10);
+          return true;
+        }
+        return false;
+    }
+  },
+  describe() {
+    return P.state + ' ' + Math.round(P.posSec) + '/' + Math.round(P.durSec) + (P.stream ? ' ' + P.stream.method : '') + (P.seg ? ' seg ' + P.segIdx : '');
+  },
+  // remote debug commands compatible with JellyCast 0.1's bridge API (jc.py play/pause/...)
+  command(c) {
+    switch (c.cmd) {
+      case 'play':
+        if (!c.url) return 'no url';
+        go('player', { url: c.url, start: c.start || 0, title: c.text || '' });
+        return 'ok';
+      case 'pause':
+      case 'resume':
+      case 'toggle':
+        if ((c.cmd === 'pause' && P.state === 'paused') || (c.cmd === 'resume' && P.state !== 'paused')) return P.state;
+        togglePause();
+        return P.state;
+      case 'stop':
+        if (P.state !== 'idle') stopAndBack();
+        return 'ok';
+      case 'jump':
+        seekBy(c.sec || 0);
+        commitSeek();
+        return 'ok';
+      default:
+        return 'unknown ' + c.cmd;
+    }
+  },
+};
+
+// the platform player is wired once at boot
+export function wirePlayer(): void {
+  app.platform.player.setEvents(events);
+  setSubsListener(onSubsProgress);
+}

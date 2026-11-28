@@ -1,0 +1,75 @@
+name: Release
+
+# Runs on a pushed tag v<version> (the version must match `version` in src/config.ts), or is called
+# by i18n-weekly.yml right after it pushed a new tag (tags pushed with GITHUB_TOKEN do not trigger
+# other workflows, so the release job is called directly instead).
+on:
+  push:
+    tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release (e.g. v0.5.21)
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Check version
+        run: |
+          VER=${TAG#v}
+          CFG=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" src/config.ts | head -1)
+          if [ "$VER" != "$CFG" ]; then
+            echo "::error::tag $TAG does not match version '$CFG' in src/config.ts"
+            exit 1
+          fi
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/setup
+
+      - name: Build + checks
+        run: npm run build
+
+      - name: Package widget
+        env:
+          WIDGET_HOST: YOUR-WEB-SERVER
+        run: |
+          node package-widget.mjs
+          ls -l release
+
+      - name: Changelog
+        run: |
+          {
+            echo "## SamsungMapleFin $VER"
+            echo
+            echo "Install: put the zip under \`Widgets/\` on any LAN web server, replace \`YOUR-WEB-SERVER\` in"
+            echo "\`widgetlist.xml\` with that server's address and serve the file at the server root, then run"
+            echo "*User Application Synchronization* on the TV (see the README)."
+            echo
+            .github/scripts/changelog.sh "$TAG"
+          } > notes.md
+          cat notes.md
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" release/*.zip release/widgetlist.xml \
+            --repo "$GITHUB_REPOSITORY" --title "SamsungMapleFin $VER" --notes-file notes.md

@@ -1,0 +1,30 @@
+{
+  "name": "jellycast-tv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node gen-assets.mjs && node tools/i18n-sync.mjs && vite --host --port 5180",
+    "typecheck": "tsc -p .",
+    "build": "node gen-assets.mjs && node tools/i18n-sync.mjs && node check-i18n.mjs && tsc -p . && npm run lint && vite build && node check-es3.mjs dist/app.js && node check-css.mjs && node check-release.mjs && node smoke-sm16.mjs dist --load-only",
+    "package": "npm run build && node package-widget.mjs",
+    "build:debug": "node gen-assets.mjs && node tools/i18n-sync.mjs && node check-i18n.mjs && tsc -p . && npm run lint && vite build --mode debug && node check-es3.mjs dist-debug/app.js && node smoke-sm16.mjs dist-debug",
+    "build:all": "npm run build && npm run build:debug",
+    "lint": "node tools/lint/node_modules/eslint/bin/eslint.js --max-warnings 0 src"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.4",
+    "@babel/plugin-transform-member-expression-literals": "^8.0.1",
+    "@babel/plugin-transform-property-literals": "^8.0.1",
+    "@babel/plugin-transform-reserved-words": "^8.0.1",
+    "@babel/preset-env": "^8.1.4",
+    "acorn": "^8.19.0",
+    "es5-shim": "^4.6.7",
+    "json3": "^3.3.3",
+    "mpegts.js": "^1.8.2",
+    "playwright-core": "^1.65.1",
+    "promise-polyfill": "^8.3.0",
+    "terser": "^5.51.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

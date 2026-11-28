@@ -1,0 +1,29 @@
+name: Setup build environment
+description: Node.js + npm ci + SpiderMonkey 1.6 shell (cached) for the smoke tests
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+    - name: Cache SpiderMonkey 1.6 shell
+      id: sm16
+      uses: actions/cache@v4
+      with:
+        path: ~/sm16
+        key: sm16-js-1.60-${{ runner.os }}-${{ hashFiles('.github/ci/build-sm16.sh') }}
+        # the binary depends only on the build script
+    - name: Build SpiderMonkey 1.6 shell
+      if: steps.sm16.outputs.cache-hit != 'true'
+      shell: bash
+      run: .github/ci/build-sm16.sh ~/sm16
+    - name: Provide sm16 shell, stubs and widget icons to the build scripts
+      shell: bash
+      run: .github/ci/compat-paths.sh ~/sm16
+    - name: Install dependencies
+      shell: bash
+      run: |
+        npm ci
+        # ESLint has its own toolchain (typescript-eslint does not support the app's TypeScript yet)
+        if [ -f tools/lint/package-lock.json ]; then npm ci --prefix tools/lint; fi

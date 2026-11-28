@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>JellyCast – mirror</title>
+<link rel="stylesheet" href="/src/ui/app.css">
+<style>
+  body { margin: 0; background: #222; color: #ccc; font: 13px system-ui, sans-serif; }
+  #bar { padding: 8px 12px; }
+  #tv { position: relative; width: 960px; height: 540px; margin: 0 12px; overflow: hidden; background: #000 repeating-conic-gradient(#111 0% 25%, #000 0% 50%) 0 0 / 32px 32px; outline: 1px solid #444; }
+  #bar button { margin-left: 8px; }
+</style>
+</head>
+<body>
+<div id="bar">Mirror of the TV's DOM (<span id="info">loading mirror-snapshot.html...</span>)
+  <button onclick="load()">Reload</button>
+  <span>Snapshot: <code>node tools/mirror-pull.mjs</code> (asks the TV via the bridge). Checkerboard = transparent (video / ImageViewer plane).</span></div>
+<div id="tv"><div id="app"></div></div>
+<script>
+// snapshot = "<!--screen:NAME len:N chunks:M-->" + JSON {screen, html} (html = the TV's #app innerHTML)
+function load() {
+  fetch('mirror-snapshot.html?' + Date.now()).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  }).then(function (raw) {
+    var snap = JSON.parse(raw.replace(/<!--screen:[^>]*-->/, ''));
+    document.getElementById('app').innerHTML = snap.html;
+    document.getElementById('info').textContent = 'screen ' + snap.screen;
+  }).catch(function (e) { document.getElementById('info').textContent = 'no snapshot: ' + e.message; });
+}
+load();
+</script>
+</body>
+</html>

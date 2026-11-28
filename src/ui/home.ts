@@ -1,0 +1,397 @@
+// Home (DOM): hero (top, follows focus only after it rested heroRestMs; backdrop on the
+// ImageViewer plane) + ONE visible row at the bottom (960x258). Rows are built once into their own
+// container (display none/block); a row change swaps two containers (one repaint of the strip),
+// a focus move inside a row only moves the focus ring, leaving the visible page of a row rebuilds
+// that row's cards at once.
+import { t } from '../i18n';
+import { app, fail, go, hideBackdrop, perfMark, reset, screenRoot, setHeaderTitle, toast, wantBackdrop, type Screen } from '../app';
+import { config } from '../config';
+import { type Item, api, backdropUrl } from '../jellyfin/api';
+import type { Key } from '../platform/types';
+import { saveSettings, settings } from '../settings';
+import { SMALL, THUMB, type CardSize, cardHtml, cardTitle } from './cards';
+import { byId, div, esc, setHtml, setPage } from './dom';
+import { textWidth } from './fontmetrics';
+import { counterHide, counterShow, ringHide, ringShow } from './focusring';
+import { Grid } from './grid';
+import { heroHtml } from './hero';
+import { barActive, barHtml, barMove, makeBar } from './actionbar';
+import { toggleInfo } from './info';
+import { prefetchCancel, prefetchSoon } from '../jellyfin/prefetch';
+import { playItem } from './player';
+
+interface Row {
+  title: string;
+  kind: 'resume' | 'views' | 'latest';
+  grid: Grid<Item>;
+  /** bumped when the row's items change (rebuild the strip) */
+  builtGen: number;
+  titleW: number;
+  uid: number;
+}
+
+const STRIP_Y = 256;
+const STRIP_H = 540 - STRIP_Y;
+const CARDS_Y = 32; // inside the strip
+const X0 = 32;
+
+const H = {
+  rows: [] as Row[],
+  cur: 0,
+  loaded: false,
+  loading: false,
+  active: false,
+  logoutArmed: 0,
+  gen: 0,
+  dataGen: 0,
+  heroTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  /** item shown in the hero (changes only after focus rests) */
+  hero: null as Item | null,
+  root: null as HTMLElement | null,
+  stripKey: '',
+  uid: 0,
+  /** 'bar' = the header actions (UP from the first row) */
+  area: 'rows' as 'rows' | 'bar',
+  bar: makeBar('hb', ['search', 'refresh', 'settings']),
+};
+
+const SEARCH_TILE: Item = { Id: 'search', Name: '', Type: 'Search' };
+
+function rowSize(r: Row): CardSize {
+  return r.kind === 'latest' ? SMALL : THUMB;
+}
+
+function makeRow(title: string, kind: Row['kind'], items: Item[]): Row {
+  const s = kind === 'latest' ? SMALL : THUMB;
+  const g = new Grid<Item>({ cols: kind === 'latest' ? 7 : 4, rows: 1, cellW: s.stepX, cellH: s.stepY });
+  g.setItems(items);
+  g.active = true;
+  return { title: title, kind: kind, grid: g, builtGen: 0, titleW: Math.ceil(textWidth(title, 19, true)), uid: ++H.uid };
+}
+
+// ---------------- DOM ----------------
+
+function ensureRoot(): HTMLElement {
+  if (H.root) return H.root;
+  const r = screenRoot('home');
+  r.innerHTML =
+    '<div id="h-user" class="t r s15 c2" style="left:250px;top:27px;width:160px;height:20px"></div>' +
+    '<div id="h-bar" style="left:0px;top:0px;width:820px;height:60px">' + barHtml(H.bar, 420, 20) + '</div>' +
+    '<div id="h-hero" style="left:32px;top:62px;width:620px;height:190px"></div>' +
+    '<div id="h-msg" class="t s22 c2" style="left:32px;top:120px;width:700px;height:30px"></div>' +
+    '<div id="h-rows" class="bg" style="left:0px;top:' + STRIP_Y + 'px;width:960px;height:' + STRIP_H + 'px"></div>';
+  H.root = r;
+  return r;
+}
+
+/** y of the peek (next row) inside the strip, below the current row's cards + captions */
+function peekY(r: Row): number {
+  const s = rowSize(r);
+  return CARDS_Y + s.h + (s.poster ? 6 + 17 : 6 + 33) + 12;
+}
+
+/**
+ * the strip = the current row's visible page + a static PEEK of the next row (title + the top of
+ * its cards, cut by the screen bottom) so it is clear there is more below. Rebuilt only when the
+ * row, its page or the data change (row change / paging = one repaint of 960x284); focus moves
+ * inside the page never touch it. Old server images are released first (memory).
+ */
+function buildStrip(): void {
+  const r = H.rows[H.cur];
+  if (!r) return;
+  const n = H.rows[H.cur + 1];
+  const key = r.uid + ':' + r.grid.first + ':' + r.builtGen + '|' + (n ? n.uid + ':' + n.grid.first + ':' + n.builtGen : '-') + '|' + H.dataGen;
+  if (key === H.stripKey) return;
+  H.stripKey = key;
+  const t0 = new Date().getTime();
+  const s = rowSize(r);
+  const g = r.grid;
+  const range = g.range();
+  let h = div('t s19 b c1', X0, 4, 600, 24, esc(r.title));
+  for (let k = range[0]; k < range[1]; k++) h += cardHtml(g.items[k], X0 + (k - range[0]) * s.stepX, CARDS_Y, s, s.poster ? 1 : 2);
+  if (n) {
+    const py = peekY(r);
+    const ns = rowSize(n);
+    const nr = n.grid.range();
+    h += div('t s17 b c2', X0, py, 600, 22, esc(n.title));
+    for (let k = nr[0]; k < nr[1] && py + 28 < STRIP_H; k++) h += cardHtml(n.grid.items[k], X0 + (k - nr[0]) * ns.stepX, py + 28, ns, 0);
+  }
+  setPage(byId('h-rows'), h);
+  setHtml(byId('h-msg'), '');
+  perfMark('home strip', t0);
+}
+
+/** focus ring around the focused card + "n / total" next to the row title */
+function updateFocusUI(): void {
+  const r = H.rows[H.cur];
+  if (!H.active || !r || H.area === 'bar') {
+    ringHide();
+    return;
+  }
+  const g = r.grid;
+  const s = rowSize(r);
+  const k = g.index - g.range()[0];
+  if (g.current()) ringShow(X0 + k * s.stepX, STRIP_Y + CARDS_Y, s.w, s.h);
+  else ringHide();
+  if (g.total > 1) counterShow(X0 + r.titleW + 12, STRIP_Y + 8, g.index + 1 + ' / ' + g.total);
+  else counterHide();
+}
+
+function setHero(it: Item | null): void {
+  H.hero = it;
+  const t0 = new Date().getTime();
+  setPage(byId('h-hero'), it ? heroHtml(it, { w: 620, titleH: 92, overviewLines: 2, withGenres: false, withEpisodeName: true }) : '');
+  if (it) perfMark('home hero', t0);
+}
+
+/** hero follows focus only after it rested (backdrop via ImageViewer after a further quiet time) */
+function heroRested(): void {
+  const r = H.rows[H.cur];
+  const it = r ? r.grid.current() : undefined;
+  if (!it || !H.active || (H.hero && H.hero.Id === it.Id)) return;
+  if (it.Type === 'Search') return;
+  setHero(it);
+  wantBackdrop(backdropUrl(it, 960, 540), 0);
+}
+
+function armHero(): void {
+  clearTimeout(H.heroTimer);
+  H.heroTimer = setTimeout(heroRested, config.heroRestMs);
+}
+
+function showRows(): void {
+  if (!H.active || !H.rows.length) return;
+  if (H.cur >= H.rows.length) H.cur = H.rows.length - 1;
+  buildStrip();
+  updateFocusUI();
+  if (!H.hero) armHero();
+}
+
+// ---------------- data ----------------
+
+function load(): void {
+  const gen = ++H.gen;
+  H.loading = true;
+  // drop old row containers
+  H.stripKey = '';
+  setPage(byId('h-rows'), '');
+  H.rows = [];
+  H.cur = 0;
+  H.dataGen++;
+  setHero(null);
+  ringHide();
+  setHtml(byId('h-msg'), '\u2026');
+  const rows: Row[] = [];
+  H.rows = rows;
+  api
+    .resume(16)
+    .then((res) => {
+      if (gen !== H.gen) return null;
+      if (res && res.Items && res.Items.length) rows.push(makeRow(t('continueWatching'), 'resume', res.Items));
+      showRows();
+      return api.views();
+    })
+    .then((views) => {
+      if (gen !== H.gen || !views) return null;
+      const vs = (views && views.Items) || [];
+      const media: Item[] = [];
+      for (let i = 0; i < vs.length; i++) {
+        const ct = vs[i].CollectionType;
+        if (!ct || ct === 'movies' || ct === 'tvshows' || ct === 'homevideos' || ct === 'mixed') media.push(vs[i]);
+      }
+      SEARCH_TILE.Name = t('search');
+      rows.push(makeRow(t('myMedia'), 'views', media.concat([SEARCH_TILE])));
+      showRows();
+      let p: Promise<unknown> = Promise.resolve();
+      for (let j = 0; j < media.length; j++) p = p.then(loadLatest(rows, media[j], gen));
+      return p;
+    })
+    .then(() => {
+      if (gen !== H.gen) return;
+      H.loading = false;
+      H.loaded = true;
+      if (!rows.length) setHtml(byId('h-msg'), esc(t('nothingHere')));
+    })
+    .then(undefined, (e: unknown) => {
+      H.loading = false;
+      if ((e as { status?: number }).status === 401) {
+        toast(t('pleaseSignIn'), 'error');
+        settings.token = '';
+        saveSettings();
+        reset('login');
+        return;
+      }
+      setHtml(byId('h-msg'), esc(t('errorDefault')));
+      fail('home')(e);
+    });
+}
+
+function loadLatest(rows: Row[], view: Item, gen: number): () => Promise<void> {
+  return function () {
+    return api.latest(view.Id, 16).then((items) => {
+      if (gen !== H.gen || !items || !items.length) return;
+      rows.push(makeRow(t('latestIn', view.Name), 'latest', items));
+      // the new row may be the peek below the visible one
+      if (H.active && rows.length - 2 === H.cur) buildStrip();
+    });
+  };
+}
+
+/** after playback: new positions in "continue watching" without losing focus elsewhere */
+function refreshResume(): void {
+  const gen = H.gen;
+  api.resume(16).then(
+    (res) => {
+      if (gen !== H.gen) return;
+      const items = (res && res.Items) || [];
+      const first = H.rows[0];
+      if (first && first.kind === 'resume') {
+        if (items.length) {
+          first.grid.setItems(items);
+          first.builtGen++; // positions / progress changed: rebuild the strip
+        } else {
+          H.rows.splice(0, 1);
+          if (H.cur > 0) H.cur--;
+        }
+      } else if (items.length) {
+        H.rows.unshift(makeRow(t('continueWatching'), 'resume', items));
+        if (H.cur > 0 || H.stripKey) H.cur++;
+      }
+      if (H.active) showRows();
+    },
+    () => {},
+  );
+}
+
+function open(it: Item, play: boolean): void {
+  if (it.Type === 'Search') {
+    go('search');
+    return;
+  }
+  if (it.Type === 'CollectionFolder' || it.Type === 'UserView') {
+    go('library', { view: it });
+    return;
+  }
+  if (play && it.Type !== 'Series') {
+    playItem(it.Id, it.UserData && it.UserData.PlaybackPositionTicks ? it.UserData.PlaybackPositionTicks / 10000000 : 0);
+    return;
+  }
+  go('details', { id: it.Id });
+}
+
+function barAction(): void {
+  const i = H.bar.index;
+  if (i === 0) go('search');
+  else if (i === 1) load();
+  else toggleInfo();
+}
+
+function setArea(a: 'rows' | 'bar'): void {
+  H.area = a;
+  barActive(H.bar, a === 'bar');
+}
+
+function homeKey(k: Key): boolean {
+  const row = H.rows[H.cur];
+  if (H.area === 'bar') {
+    if (barMove(H.bar, k)) return true;
+    if (k === 'down' && H.rows.length) setArea('rows');
+    else if (k === 'enter') barAction();
+    else if (k === 'back') app.platform.exit();
+    else if (k !== 'up') return false;
+    return true;
+  }
+  if (k === 'up' && H.cur === 0) {
+    setArea('bar');
+    return true;
+  }
+  if (k === 'up' || k === 'down') {
+    const n = H.cur + (k === 'up' ? -1 : 1);
+    if (n >= 0 && n < H.rows.length) {
+      H.cur = n;
+      buildStrip();
+    }
+    return true;
+  }
+  if (k === 'left' || k === 'right') {
+    if (row) {
+      const g = row.grid;
+      const before = g.first;
+      if (g.move(k === 'left' ? -1 : 1, 0) && g.first !== before) buildStrip();
+    }
+    return true;
+  }
+  if ((k === 'enter' || k === 'play') && row) {
+    const it = row.grid.current();
+    if (it) open(it, k === 'play');
+    return true;
+  }
+  if (k === 'green') {
+    load();
+    return true;
+  }
+  if (k === 'yellow') {
+    go('search');
+    return true;
+  }
+  if (k === 'back') {
+    app.platform.exit();
+    return true;
+  }
+  return false;
+}
+
+export function logout(): void {
+  api.logout();
+  settings.token = '';
+  settings.userId = '';
+  saveSettings();
+  H.loaded = false;
+  H.rows = [];
+  H.gen++;
+  reset('login');
+}
+
+
+export const homeScreen: Screen = {
+  name: 'home',
+  header: true,
+  backdrop: true,
+  enter(_p, restore) {
+    H.active = true;
+    ensureRoot();
+    setHeaderTitle('');
+    setHtml(byId('h-user'), esc(settings.userName || ''));
+    if (restore && H.loaded) {
+      if (H.hero) wantBackdrop(backdropUrl(H.hero, 960, 540), 300);
+      showRows();
+      refreshResume();
+      return;
+    }
+    hideBackdrop();
+    load();
+  },
+  leave() {
+    H.active = false;
+    prefetchCancel();
+    ringHide();
+    clearTimeout(H.heroTimer);
+  },
+  key(k: Key) {
+    // any key cancels a pending hero change; re-armed after -> runs only after a rest
+    clearTimeout(H.heroTimer);
+    const handled = homeKey(k);
+    if (H.active) {
+      updateFocusUI();
+      if (H.rows.length && H.area === 'rows') armHero();
+      const r = H.rows[H.cur];
+      prefetchSoon(H.area === 'rows' && r ? r.grid.current() : null);
+    }
+    return handled;
+  },
+  describe() {
+    const r = H.rows[H.cur];
+    const it = r ? r.grid.current() : undefined;
+    return 'row=' + H.cur + '/' + H.rows.length + (it ? ' item=' + it.Id + ' ' + cardTitle(it) : '');
+  },
+};

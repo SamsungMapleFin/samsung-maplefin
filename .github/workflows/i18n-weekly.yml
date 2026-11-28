@@ -1,0 +1,104 @@
+name: Weekly translations update
+
+# Pulls the UI strings of the latest jellyfin-web release (tools/i18n-sync.mjs). When the vendored
+# strings changed: bump the patch version, commit "i18n: update translations from jellyfin-web <tag>",
+# tag v<new version>, push, and call the release workflow for that tag in the same run.
+# (A tag pushed with GITHUB_TOKEN does not trigger release.yml by itself. If you prefer the tag push
+# to trigger it, store a fine-grained PAT with contents:write as secret RELEASE_TOKEN; it is used for
+# the push when present.)
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: i18n-weekly
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.commit.outputs.tag }}
+      # with RELEASE_TOKEN the tag push itself triggers release.yml
+      call_release: ${{ steps.commit.outputs.call_release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Look for a new jellyfin-web release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f tools/i18n-sync.mjs ]; then
+            echo "::notice::tools/i18n-sync.mjs not found, nothing to do"
+            exit 0
+          fi
+          CUR=$(sed -n "s/^export const TAG = '\([^']*\)'.*/\1/p" tools/i18n-sync.mjs)
+          LATEST=$(gh api repos/jellyfin/jellyfin-web/releases/latest --jq .tag_name)
+          echo "pinned: ${CUR:-?}, latest: $LATEST"
+          if [ -z "$CUR" ] || [ -z "$LATEST" ]; then
+            echo "::notice::could not read the pinned or the latest jellyfin-web tag, nothing to do"
+            exit 0
+          fi
+          if [ "$CUR" = "$LATEST" ]; then
+            echo "::notice::translations already from jellyfin-web $CUR"
+            exit 0
+          fi
+          echo "cur=$CUR" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch strings
+        id: fetch
+        if: steps.check.outputs.latest != ''
+        env:
+          CUR: ${{ steps.check.outputs.cur }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          sed -i "s/^export const TAG = '$CUR'/export const TAG = '$LATEST'/" tools/i18n-sync.mjs
+          node tools/i18n-sync.mjs --fetch
+          if [ -z "$(git status --porcelain -- i18n/vendor)" ]; then
+            echo "::notice::jellyfin-web $LATEST has no string changes, nothing to release"
+            exit 0
+          fi
+          echo "changed=1" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup
+        if: steps.fetch.outputs.changed == '1'
+
+      - name: Bump version, build, commit and tag
+        id: commit
+        if: steps.fetch.outputs.changed == '1'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+          HAS_PAT: ${{ secrets.RELEASE_TOKEN != '' }}
+        run: |
+          OLD=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" src/config.ts | head -1)
+          NEW=$(echo "$OLD" | awk -F. -v OFS=. '{ $NF = $NF + 1; print }')
+          sed -i "0,/version: '$OLD'/s//version: '$NEW'/" src/config.ts
+          npm run build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A i18n tools/i18n-sync.mjs src
+          git commit -m "i18n: update translations from jellyfin-web $LATEST" -m "Version $NEW."
+          git tag "v$NEW"
+          git push origin HEAD:main "v$NEW"
+          echo "tag=v$NEW" >> "$GITHUB_OUTPUT"
+          [ "$HAS_PAT" = true ] || echo "call_release=1" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.call_release == '1'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.sync.outputs.tag }}

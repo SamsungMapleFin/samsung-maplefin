@@ -1,0 +1,415 @@
+// Jellyfin REST client (server 10.11 / "13"). Async XHR only, JSON via json3 on the TV.
+import { config } from '../config';
+import { request } from '../net';
+import { settings } from '../settings';
+import { qs } from '../util';
+import { log } from '../debug';
+import { deviceProfile, subtitleProfiles } from './profile';
+import { subMethod } from './tracks';
+
+export interface UserData {
+  PlaybackPositionTicks?: number;
+  PlayedPercentage?: number;
+  Played?: boolean;
+  UnplayedItemCount?: number;
+}
+
+export interface Item {
+  Id: string;
+  Name: string;
+  Type: string;
+  CollectionType?: string;
+  ProductionYear?: number;
+  RunTimeTicks?: number;
+  CommunityRating?: number;
+  OfficialRating?: string;
+  Overview?: string;
+  Genres?: string[];
+  ImageTags?: { [type: string]: string };
+  BackdropImageTags?: string[];
+  ParentBackdropItemId?: string;
+  ParentBackdropImageTags?: string[];
+  ParentThumbItemId?: string;
+  ParentThumbImageTag?: string;
+  SeriesId?: string;
+  SeriesName?: string;
+  SeriesPrimaryImageTag?: string;
+  ParentLogoItemId?: string;
+  ParentLogoImageTag?: string;
+  SortName?: string;
+  ChildCount?: number;
+  SeasonId?: string;
+  IndexNumber?: number;
+  ParentIndexNumber?: number;
+  UserData?: UserData;
+  MediaType?: string;
+  MediaSources?: MediaSource[];
+  /** Fields=Trickplay: { mediaSourceId: { width: info } } */
+  Trickplay?: { [msId: string]: { [width: string]: TrickplayInfo } };
+}
+
+export interface TrickplayInfo {
+  Width: number;
+  Height: number;
+  TileWidth?: number;
+  TileHeight?: number;
+  ThumbnailCount: number;
+  /** ms between thumbnails */
+  Interval: number;
+}
+
+export interface ItemsResult {
+  Items: Item[];
+  TotalRecordCount: number;
+  StartIndex?: number;
+}
+
+export interface MediaStream {
+  Index: number;
+  /** 'Audio' | 'Video' | 'Subtitle' | ... */
+  Type: string;
+  Codec?: string;
+  Language?: string;
+  DisplayTitle?: string;
+  Title?: string;
+  IsDefault?: boolean;
+  IsForced?: boolean;
+  IsExternal?: boolean;
+  IsTextSubtitleStream?: boolean;
+  Channels?: number;
+  ChannelLayout?: string;
+  Profile?: string;
+  Level?: number;
+  Width?: number;
+  Height?: number;
+  AverageFrameRate?: number;
+  RealFrameRate?: number;
+  BitRate?: number;
+  BitDepth?: number;
+  VideoRange?: string;
+  VideoRangeType?: string;
+}
+
+/** /Sessions entry (only what the playback info panel shows) */
+export interface SessionInfo {
+  DeviceId?: string;
+  TranscodingInfo?: {
+    VideoCodec?: string;
+    AudioCodec?: string;
+    Container?: string;
+    IsVideoDirect?: boolean;
+    IsAudioDirect?: boolean;
+    Bitrate?: number;
+    Framerate?: number;
+    CompletionPercentage?: number;
+    Width?: number;
+    Height?: number;
+    AudioChannels?: number;
+    HardwareAccelerationType?: string;
+    TranscodeReasons?: string[];
+  };
+}
+
+export interface MediaSource {
+  Id: string;
+  MediaStreams?: MediaStream[];
+  DefaultAudioStreamIndex?: number;
+  DefaultSubtitleStreamIndex?: number;
+  Container?: string;
+  SupportsDirectPlay?: boolean;
+  SupportsDirectStream?: boolean;
+  SupportsTranscoding?: boolean;
+  TranscodingUrl?: string;
+  TranscodingSubProtocol?: string;
+  RunTimeTicks?: number;
+  Bitrate?: number;
+}
+
+export interface PlaybackInfo {
+  MediaSources: MediaSource[];
+  PlaySessionId: string;
+  ErrorCode?: string;
+}
+
+export interface AuthResult {
+  AccessToken: string;
+  User: { Id: string; Name: string };
+}
+
+export interface QuickConnectState {
+  Authenticated: boolean;
+  Secret: string;
+  Code: string;
+}
+
+export interface HttpError extends Error {
+  status: number;
+}
+
+// no `class extends Error`: Babel's native-subclass helper needs Reflect/setPrototypeOf
+function httpError(status: number, msg: string): HttpError {
+  const e = new Error(msg) as HttpError;
+  e.status = status;
+  return e;
+}
+
+export function errStatus(e: unknown): number {
+  return e && typeof (e as HttpError).status === 'number' ? (e as HttpError).status : 0;
+}
+
+function quote(s: string): string {
+  return String(s).replace(/"/g, "'");
+}
+
+export function authHeader(): string {
+  let h =
+    'MediaBrowser Client="' + config.clientName + '", Device="' + quote(api.deviceName) +
+    '", DeviceId="' + quote(settings.deviceId) + '", Version="' + config.version + '"';
+  if (settings.token) h += ', Token="' + settings.token + '"';
+  return h;
+}
+
+function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: { [k: string]: string } = { Authorization: authHeader() };
+  let data: string | null = null;
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    data = JSON.stringify(body);
+  }
+  return request(method, settings.server + path, headers, data).then((r) => {
+    if (r.status < 200 || r.status >= 300) throw httpError(r.status, 'HTTP ' + r.status + ' ' + method + ' ' + path);
+    if (!r.text) return null as unknown as T;
+    try {
+      return JSON.parse(r.text) as T;
+    } catch (e) {
+      return r.text as unknown as T;
+    }
+  });
+}
+
+/**
+ * Fire-and-forget for endpoints answering 204 No Content: Maple's XHR never reaches readyState 4
+ * on an empty 204 (TV-verified: the server stored the position, the request "timed out").
+ * Short timeout, never rejects; only real HTTP errors are logged.
+ */
+function fire(method: string, path: string, body?: unknown): Promise<void> {
+  const headers: { [k: string]: string } = { Authorization: authHeader() };
+  let data: string | null = null;
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    data = JSON.stringify(body);
+  }
+  return request(method, settings.server + path, headers, data, 4000).then(
+    (r) => {
+      if (r.status >= 400) log('http', r.status + ' ' + method + ' ' + path);
+    },
+    () => {
+      /* timeout on 204 = success */
+    },
+  );
+}
+
+const ITEM_FIELDS = 'PrimaryImageAspectRatio,Overview,Genres,ProductionYear,ParentId';
+
+export const api = {
+  /** set by the app from Platform.deviceName() */
+  deviceName: 'Samsung TV',
+
+  /** JellyCast server plugin probe: resolves on 200, rejects otherwise */
+  pluginInfo(base: string): Promise<unknown> {
+    return call('GET', base + '/Info');
+  },
+
+  /** user's playback preferences (AudioLanguagePreference, SubtitleLanguagePreference, SubtitleMode) */
+  userConfig(): Promise<{ Configuration?: { [k: string]: unknown } }> {
+    return call('GET', '/Users/' + settings.userId);
+  },
+
+  publicInfo(): Promise<{ ServerName: string; Version: string }> {
+    return call('GET', '/System/Info/Public');
+  },
+
+  // ---- Quick Connect ----
+  qcEnabled(): Promise<boolean> {
+    return call<boolean | string>('GET', '/QuickConnect/Enabled').then((v) => v === true || v === 'true');
+  },
+  qcInitiate(): Promise<QuickConnectState> {
+    return call('POST', '/QuickConnect/Initiate');
+  },
+  qcState(secret: string): Promise<QuickConnectState> {
+    return call('GET', '/QuickConnect/Connect' + qs({ Secret: secret }));
+  },
+  qcAuthenticate(secret: string): Promise<AuthResult> {
+    return call('POST', '/Users/AuthenticateWithQuickConnect', { Secret: secret });
+  },
+  authenticateByName(user: string, pw: string): Promise<AuthResult> {
+    return call('POST', '/Users/AuthenticateByName', { Username: user, Pw: pw });
+  },
+  logout(): Promise<unknown> {
+    return fire('POST', '/Sessions/Logout');
+  },
+
+  // ---- browsing ----
+  views(): Promise<ItemsResult> {
+    return call('GET', '/UserViews' + qs({ userId: settings.userId }));
+  },
+  resume(limit: number): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/UserItems/Resume' +
+        qs({ userId: settings.userId, limit: limit, mediaTypes: 'Video', fields: ITEM_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb' }),
+    );
+  },
+  latest(parentId: string, limit: number): Promise<Item[]> {
+    return call('GET', '/Items/Latest' + qs({ userId: settings.userId, parentId: parentId, limit: limit, fields: ITEM_FIELDS }));
+  },
+  items(parentId: string, types: string, startIndex: number, limit: number): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/Items' +
+        qs({
+          userId: settings.userId,
+          parentId: parentId,
+          sortBy: 'SortName',
+          sortOrder: 'Ascending',
+          recursive: true,
+          includeItemTypes: types,
+          startIndex: startIndex,
+          limit: limit,
+          fields: 'PrimaryImageAspectRatio,ProductionYear,SortName',
+          enableTotalRecordCount: true,
+        }),
+    );
+  },
+  /** this device's server sessions (transcoding info) */
+  sessions(deviceId: string): Promise<SessionInfo[]> {
+    return call('GET', '/Sessions' + qs({ deviceId: deviceId }));
+  },
+  /** search movies, series and episodes by name */
+  search(term: string, limit: number): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/Items' +
+        qs({
+          userId: settings.userId,
+          searchTerm: term,
+          IncludeItemTypes: 'Movie,Series,Episode',
+          Recursive: true,
+          limit: limit,
+          fields: 'PrimaryImageAspectRatio,ProductionYear',
+          enableTotalRecordCount: true,
+        }),
+    );
+  },
+  item(id: string): Promise<Item> {
+    return call('GET', '/Items/' + id + qs({ userId: settings.userId, fields: 'MediaSources,Overview,Genres,Trickplay' }));
+  },
+  seasons(seriesId: string): Promise<ItemsResult> {
+    return call('GET', '/Shows/' + seriesId + '/Seasons' + qs({ userId: settings.userId }));
+  },
+  episodes(seriesId: string, seasonId: string): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/Shows/' + seriesId + '/Episodes' + qs({ userId: settings.userId, seasonId: seasonId, fields: 'Overview' }),
+    );
+  },
+
+  // ---- playback ----
+  /** opt.audio / opt.sub: stream indexes (sub -1 = none); opt.noDirect: force a server stream (other audio track) */
+  playbackInfo(id: string, startTicks: number, opt?: { audio?: number; sub?: number; noDirect?: boolean }): Promise<PlaybackInfo> {
+    const o = opt || {};
+    deviceProfile.SubtitleProfiles = subtitleProfiles(subMethod());
+    return call('POST', '/Items/' + id + '/PlaybackInfo' + qs({ userId: settings.userId }), {
+      DeviceProfile: deviceProfile,
+      UserId: settings.userId,
+      StartTimeTicks: startTicks,
+      MaxStreamingBitrate: config.maxStreamingBitrate,
+      AutoOpenLiveStream: true,
+      AudioStreamIndex: o.audio,
+      SubtitleStreamIndex: o.sub,
+      EnableDirectPlay: !o.noDirect,
+      EnableDirectStream: true,
+      EnableTranscoding: true,
+      AllowVideoStreamCopy: true,
+      AllowAudioStreamCopy: true,
+    });
+  },
+  // 204 No Content endpoints: fire-and-forget (see fire())
+  reportStart(r: PlayReport): Promise<void> {
+    return fire('POST', '/Sessions/Playing', r);
+  },
+  reportProgress(r: PlayReport): Promise<void> {
+    return fire('POST', '/Sessions/Playing/Progress', r);
+  },
+  reportStopped(r: PlayReport): Promise<void> {
+    return fire('POST', '/Sessions/Playing/Stopped', r);
+  },
+  stopEncoding(playSessionId: string): Promise<void> {
+    return fire('DELETE', '/Videos/ActiveEncodings' + qs({ DeviceId: settings.deviceId, PlaySessionId: playSessionId }));
+  },
+};
+
+export interface PlayReport {
+  ItemId: string;
+  MediaSourceId: string;
+  PlaySessionId: string;
+  PositionTicks: number;
+  IsPaused: boolean;
+  CanSeek: boolean;
+  PlayMethod: 'DirectPlay' | 'DirectStream' | 'Transcode';
+  EventName?: string;
+}
+
+/** /Items/{id}/Images/{type}: exact-size request (the TV draws images at their natural size) */
+export function imageUrl(id: string, type: string, w: number, h: number, tag?: string, index?: number): string {
+  return (
+    settings.server + '/Items/' + id + '/Images/' + type + (index !== undefined ? '/' + index : '') +
+    qs({ fillWidth: w, fillHeight: h, quality: w >= 600 ? 60 : 75, format: 'Jpg', tag: tag })
+  );
+}
+
+/** best portrait (2:3) image for a card */
+export function posterUrl(it: Item, w: number, h: number): string {
+  if (it.ImageTags && it.ImageTags.Primary && it.Type !== 'Episode') return imageUrl(it.Id, 'Primary', w, h, it.ImageTags.Primary);
+  if (it.SeriesId && it.SeriesPrimaryImageTag) return imageUrl(it.SeriesId, 'Primary', w, h, it.SeriesPrimaryImageTag);
+  if (it.ImageTags && it.ImageTags.Primary) return imageUrl(it.Id, 'Primary', w, h, it.ImageTags.Primary);
+  return '';
+}
+
+/** best landscape (16:9) image for a card */
+export function thumbUrl(it: Item, w: number, h: number): string {
+  const t = it.ImageTags || {};
+  if (it.Type === 'Episode' && t.Primary) return imageUrl(it.Id, 'Primary', w, h, t.Primary);
+  if (t.Thumb) return imageUrl(it.Id, 'Thumb', w, h, t.Thumb);
+  if (it.BackdropImageTags && it.BackdropImageTags.length) return imageUrl(it.Id, 'Backdrop', w, h, it.BackdropImageTags[0], 0);
+  if (it.ParentThumbItemId && it.ParentThumbImageTag) return imageUrl(it.ParentThumbItemId, 'Thumb', w, h, it.ParentThumbImageTag);
+  if (it.ParentBackdropItemId && it.ParentBackdropImageTags && it.ParentBackdropImageTags.length) {
+    return imageUrl(it.ParentBackdropItemId, 'Backdrop', w, h, it.ParentBackdropImageTags[0], 0);
+  }
+  if (t.Primary) return imageUrl(it.Id, 'Primary', w, h, t.Primary);
+  return '';
+}
+
+/** transparent title logo, natural size within maxW x maxH (null if none) */
+export function logoUrl(it: Item, maxW: number, maxH: number): string {
+  let id = '';
+  let tag = '';
+  if (it.ImageTags && it.ImageTags.Logo) {
+    id = it.Id;
+    tag = it.ImageTags.Logo;
+  } else if (it.ParentLogoItemId && it.ParentLogoImageTag) {
+    id = it.ParentLogoItemId;
+    tag = it.ParentLogoImageTag;
+  }
+  if (!id) return '';
+  return settings.server + '/Items/' + id + '/Images/Logo' + qs({ maxWidth: maxW, maxHeight: maxH, quality: 90, format: 'Png', tag: tag });
+}
+
+export function backdropUrl(it: Item, w: number, h: number): string {
+  if (it.BackdropImageTags && it.BackdropImageTags.length) return imageUrl(it.Id, 'Backdrop', w, h, it.BackdropImageTags[0], 0);
+  if (it.ParentBackdropItemId && it.ParentBackdropImageTags && it.ParentBackdropImageTags.length) {
+    return imageUrl(it.ParentBackdropItemId, 'Backdrop', w, h, it.ParentBackdropImageTags[0], 0);
+  }
+  if (it.Type === 'CollectionFolder' || it.Type === 'UserView') return thumbUrl(it, w, h);
+  return '';
+}

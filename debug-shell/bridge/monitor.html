@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SamsungMapleFin monitor</title>
+<style>
+body{margin:0;background:#0b0b10;color:#e8e8ee;font:13px/1.4 system-ui,sans-serif}
+header{padding:10px 16px;background:#15151d;display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;margin:0;color:#7fb4ff} .kv b{color:#fff} .kv{color:#9a9aae}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px 16px}
+section{background:#15151d;border-radius:8px;padding:10px;min-width:0}
+h2{font-size:13px;margin:0 0 8px;color:#9a9aae;text-transform:uppercase;letter-spacing:.05em}
+table{width:100%;border-collapse:collapse} td,th{padding:3px 6px;text-align:left;border-bottom:1px solid #22222c;white-space:nowrap}
+th{color:#9a9aae;font-weight:500}.bar{height:8px;background:#7fb4ff;border-radius:4px}
+.slow{color:#ff8a7a}.ok{color:#8ae0a0}.mid{color:#ffd27a}
+pre{margin:0;max-height:70vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px/1.35 ui-monospace,monospace}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>SamsungMapleFin — TV monitor</h1><div class="kv" id="st">…</div></header>
+<main>
+<section><h2>Keys (last 40)</h2><table id="perf"><thead><tr><th>time</th><th>key @screen</th><th>JS ms</th><th>settled ms</th><th></th><th>images</th></tr></thead><tbody></tbody></table>
+<div class="kv" id="avg" style="margin-top:8px"></div></section>
+<section><h2>Events</h2><pre id="log"></pre></section>
+</main>
+<script>
+const cls = ms => ms > 600 ? 'slow' : ms > 250 ? 'mid' : 'ok';
+async function tick(){
+  try{
+    const st = await (await fetch('/api/status')).json();
+    document.getElementById('st').innerHTML = ['state','screen','mode','plugin','pos','dur','err','poll_age_s','hb']
+      .filter(k => st[k] !== undefined).map(k => `${k}: <b>${st[k]}</b>`).join(' &nbsp; ');
+    const lines = await (await fetch('/api/log?n=400')).json();
+    const rows = []; const all = [];
+    for (const l of lines) {
+      const m = l.match(/^(\S+) TV perf\s+(\S+) @(\S+): js (\d+) ms, settled (\d+) ms, (.*)$/);
+      if (m) { rows.push(m); all.push(+m[5]); }
+    }
+    document.querySelector('#perf tbody').innerHTML = rows.slice(-40).reverse().map(m =>
+      `<tr><td>${m[1]}</td><td>${m[2]} @${m[3]}</td><td>${m[4]}</td><td class="${cls(+m[5])}">${m[5]}</td>
+       <td style="width:30%"><div class="bar" style="width:${Math.min(100, m[5]/15)}%"></div></td><td>${m[6]}</td></tr>`).join('');
+    if (all.length) { const s=[...all].sort((a,b)=>a-b); const med=s[Math.floor(s.length/2)], p90=s[Math.floor(s.length*0.9)];
+      document.getElementById('avg').innerHTML = `n=${all.length} &nbsp; median <b>${med} ms</b> &nbsp; p90 <b>${p90} ms</b> &nbsp; max <b>${s[s.length-1]} ms</b>`; }
+    const ev = lines.filter(l => / TV /.test(l) && !/ TV perf /.test(l)).slice(-80).reverse();
+    document.getElementById('log').textContent = ev.join('\n');
+  }catch(e){ document.getElementById('st').textContent = 'bridge unavailable: ' + e; }
+}
+tick(); setInterval(tick, 1000);
+</script></body></html>

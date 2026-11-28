@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SamsungMapleFin – screen gallery</title>
+<link rel="icon" href="/icon/SMF_95_78.png">
+<style>
+  html, body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 system-ui, sans-serif; }
+  #g { display: flex; gap: 12px; padding: 12px; }
+  #side { width: 220px; }
+  #side a { display: block; color: #9cf; text-decoration: none; padding: 2px 4px; border-radius: 3px; }
+  #side a.on { background: #2a3a55; color: #fff; }
+  #side select { width: 100%; margin: 6px 0 10px; }
+  #tv { position: relative; width: 960px; height: 540px; overflow: hidden; background: #000; outline: 1px solid #333; }
+  #emu-video { position: absolute; left: 0; top: 0; width: 960px; height: 540px; background: #000; visibility: hidden; }
+  #anchor { position: absolute; left: 0; top: 0; width: 10px; height: 10px; font-size: 8px; color: #0b0e17; z-index: 2; outline: none; text-decoration: none; }
+  #note { color: #888; font-size: 12px; margin-top: 8px; max-width: 960px; }
+</style>
+</head>
+<body>
+<div id="g">
+  <div id="side"><b>Language</b><select id="lang"></select><b>Screen / state</b><div id="list"></div></div>
+  <div>
+    <div id="tv">
+      <video id="emu-video" playsinline></video>
+      <img id="emu-iv" alt="" style="position:absolute;left:0;top:0;width:960px;height:540px;visibility:hidden">
+      <div id="app"></div>
+      <a id="anchor" href="javascript:void(0);" onkeydown="JellyCast.key(event);">.</a>
+    </div>
+    <div id="note">Rendered by desktop Chromium with fixture data, not by the TV's Maple 5.1 engine: fonts (Arial substitutes),
+      anti-aliasing and some CSS behave differently on the TV. Use it to check layout, overflow and long translations.
+      Keyboard works (arrows, Enter, Backspace = RETURN).</div>
+  </div>
+</div>
+<script type="module" src="/gallery/gallery.ts"></script>
+</body>
+</html>

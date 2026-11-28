@@ -1,0 +1,262 @@
+# JellyCast status
+
+## 0.5.1: DOM renderer, hardened (BUILT, `npm run build` green)
+
+`dist/` is ready to hot-load. All checks pass: typecheck, ES3, CSS, SM 1.6 scenario, and the TV's libJs.so scenario.
+
+### 0.5.0: DOM renderer
+- No canvas. Each screen is one root `<div>`: absolute positions, fixed sizes, CSS 2.1.
+- Chrome (`app.ts`):
+  - solid `#base` page, or transparent page + `ov-full.png` over the ImageViewer backdrop;
+  - header with logo, title / key hints and clock;
+  - toast.
+- Focus:
+  - the focus ring (`focusring.ts`) has gradient top/bottom bars (`fr-<W>.png`) and A1/A2 side bars;
+  - buttons, tabs, keys and menu rows swap their class instead (two small boxes change).
+- Screens:
+  - login: Quick Connect + password;
+  - home: hero after a 700 ms rest + strip;
+  - library: 6x2 pages;
+  - details: movie / episode buttons + tracks; series tabs + episode pages of 3;
+  - search: new, `/Items?searchTerm`;
+  - player: DOM OSD and subtitles; only the time labels, fill and knob change per second;
+  - track menu;
+  - info / settings: stream mode, ImageViewer, IME, logout.
+- Text input: native IME (`ime2.js` loaded on first use, `IMEShell`), with an on-screen keyboard fallback (`osk.ts`).
+- Screensaver is off while a video plays.
+
+### 0.5.1 fixes (after the real-TV crash / missing thumbnails)
+- **Images:**
+  - Maple fires `onerror` for good images. 0.5.0 hid them, so thumbnails were invisible. Nothing is hidden any more.
+  - Server images load through a queue in `dom.ts`: at most 3 at a time, completion polled via `complete` every 250 ms with an 8 s cap, and `onload`/`onerror` set before `src`.
+- **Memory:**
+  - Home no longer keeps one container per row (0.5.0 left about 65 `<img>` alive). Now there is ONE strip: the current row + a static peek of the next row.
+  - Every page rebuild sets `src=''` on the old server images (`setPage`/`releaseImages`). The same applies to the library, search, details list and hero.
+  - The heartbeat logs DOM / img counts and the image queue stats.
+- **Next-row peek** (UX request):
+  - Home: the next row's title + the top of its cards under the current row. It is rebuilt only on row change or paging.
+  - The latest rows use 100x150 posters (7 per page).
+  - Library: the first row of the next page shows under the grid; captions are now 1 line.
+- **ImageViewer:**
+  - the coordinator's `&x=.jpg` fix is kept;
+  - after an error or an unfinished call, `Stop()+ClearScreen()` runs before the next `InitPlayer`;
+  - 2 failures in a row turn it off for the session (plain dark page).
+- **Breadcrumbs:** `Loader.crumb()`, if present, is called:
+  - before IV Stop / InitPlayer / ShowImage / ClearScreen, Player Play / Stop and IME load / create;
+  - on every screen change, with DOM / img counts;
+  - every 20th key, with the image queue stats.
+
+### 0.5.21 (BUILT, green): release vs debug builds, server screen, no bridge for users
+- **`npm run build` → `dist/` (RELEASE):**
+  - no default server, no bridge;
+  - the remote console module is aliased to an empty stub (`src/debug-remote-off.ts`);
+  - `check-release.mjs` fails on `/tv/poll`, `/tv/event`, `192.168.20.`, `:8100`;
+  - SpiderMonkey 1.6 + libJs.so load test.
+- **`npm run build:debug` → `dist-debug/` (DEBUG):**
+  - + `src/debug-remote.ts` (bridge /tv/* console);
+  - defaults `SERVER` / `BRIDGE` from `.env.debug` (not in `src/`);
+  - full smoke scenario.
+- `npm run build:all` = both.
+- **Stream modes:** auto / plugin / segments only (bridge, hls, hls-bridge, direct removed).
+- **Logs:** the in-memory ring buffer (50 lines) is viewable in Settings → Logs.
+- **Server screen** (first run without a server, Settings → Change Server, login → Change Server):
+  - known servers first;
+  - LAN discovery on the TV's /24 (Network plugin GetIP, logged raw), port 8096, 1.5 s timeout, 4 probes in parallel;
+  - manual entry on the OSK (prefill `http://192.168.`; `http://` and `:8096` added, trailing slash stripped), validated with `/System/Info/Public`;
+  - a known-servers list is persisted; another server = new login.
+- **OSK:** the base layout now has `:` and `/`; `_` and `@` moved to the accent layout.
+- `package-widget.mjs`: SamsungMapleFin widget id / name; `WIDGET_HOST` from env.
+- `README.md` added (install = developer sync + optional server plugin; GPL note for the vendored jellyfin-web translations).
+- **SM1.6 parser bug found:** a regex literal starting a statement right after `return ...;` is a syntax error. Those regexes are kept in variables.
+
+### 0.5.20 (BUILT, green): i18n from jellyfin-web + rename to SamsungMapleFin
+- **`tools/i18n-sync.mjs`:** jellyfin-web v10.10.7 `src/strings` vendored in `i18n/vendor/` (+ NOTICE, GPL-2.0); `i18n/keys.json` = app key → jellyfin key (76 keys, 0 own strings).
+- **Generated files:**
+  - `src/i18n-en.ts`: bundled English fallback;
+  - `public/i18n/<lang>.js`: all 92 languages; one loaded at runtime before the first screen, with per-key fallback to en-us;
+  - `i18n/coverage.txt`.
+- **Language:** auto from the widget URL `?lang=` (+ `TVMW.GetLanguage()` logged raw), overridable in Settings (Auto / every language by its native name; applies on the next start, marked ↻).
+- **`check-i18n.mjs`:** every `t()` key exists; no Polish literals outside dictionaries (`i18n-allow` for the OSK accent row).
+- **UI copy adapted to jellyfin keys:**
+  - loading = `…`;
+  - busy = `MessagePleaseWait (N s)`;
+  - seek status = `→ h:mm:ss …`;
+  - hints dropped;
+  - burned-in subtitle tracks show "(Transcoding)";
+  - "Burn subtitles: No / Auto / Yes";
+  - the end time instead of "remaining".
+- **Debug texts in English:** play info panel, logs, flags.
+- **Rename:**
+  - clientName / global `SamsungMapleFin` (aliases `MapleFin`, `JellyCast`);
+  - wordmark Samsung·Maple·Fin;
+  - new maple-leaf logo;
+  - plugin probe `/SamsungMapleFin/Info` then `/JellyCast/Info` (`streamEnv.pluginBase` used for Hls / Trickplay URLs).
+- **Known flaky check:** "second backdrop only after the first one finished" occasionally fails on the host SM1.6 (real-clock timing); it passes on rerun and in libJs.so.
+
+### 0.5.19 (BUILT, green): position-first subtitles + subtitle method setting
+- **Subtitles parse position-first:**
+  - bisect of the raw VTT (about 15 probes) to the cue 8 s before the playback position;
+  - that region is parsed first, then forward, then the beginning; a seek into an unparsed part parses there first (`subsFocus`);
+  - slices of 10 ms (time checked every 5 cues); slices > 100 ms are logged with details;
+  - cue text stored via offsets (no string growth); per-chunk binary search, no array flattening;
+  - log: `subs: first cue at position ready in N ms`.
+  - libJs.so (qemu): 1800 cues = 46 slices, max 13 ms.
+- **"Napisy" setting** (settings overlay, persisted, applies on the next playback start):
+  - "tekst w aplikacji" (default): all text formats incl. ass/ssa drawn by the app;
+  - "auto": srt/vtt/mov_text drawn by the app, ass/ssa + image subtitles burned in;
+  - "wypalane przez serwer": every track burned in.
+  - `isTextSub` and the DeviceProfile SubtitleProfiles (built per playback) follow the setting.
+  - Track menu: "(tekst)" / "(wypalane)"; the playback info panel shows the mode.
+- **Smoke:** position-first + seek parse; the 3 modes (isTextSub + profiles); the setting cycles and is persisted.
+
+### 0.5.18 (BUILT, green): subtitles never block the start, stale backdrop cleared
+- **Text subtitles start only when playback runs** (first 'playing' state). A selection that is not a text track (none / burned in) just clears at start.
+- **Incremental parser** (`subs.ts`):
+  - indexOf walk over the VTT in time-boxed slices (25 ms, then `setTimeout` 20 ms);
+  - cues stored as parallel arrays (start ms, end ms, raw text); HTML built only for the cue on screen;
+  - `cueIndex()` works on the part parsed so far, and the player re-checks the cue after every slice;
+  - a sort runs only if the file is out of order;
+  - log: `subs: N cues parsed in M slices, max slice X ms, total T ms`.
+- **perf:** `js <label> blocked N ms` when > 200 ms for track selection, play info and subtitle start.
+- **Backdrop:** a new hero / details item clears the previous item's ImageViewer picture at once (Stop + ClearScreen; no key-quiet wait, but the min gap applies, and a call in flight first finishes). Details keeps the picture when it already belongs to the item (prefetch cache peek).
+- **Smoke:**
+  - the VTT is not fetched before playback runs, then fetched and parsed in slices;
+  - s1's image is cleared before m1's is loaded.
+
+### 0.5.16 follow-up (green): no full plugin playlist in JS
+- **Plugin HLS warm-up:** only when the plugin has `start-sec` (0.1.4: `JcInfo=1` = ~200 B, tag + first short segment URL). Without it (old plugin, Jellyfin's own `hls` modes) there is no warm-up. `getText()` refuses any `/JellyCast/Hls/` playlist without `JcInfo=1`.
+- **Cheap parsing:** `parsePlaylist` (segments mode, plain Jellyfin) and `firstUri` are single indexOf line walks: no `split`, and no regex over the whole text.
+- **Smoke:**
+  - plugin start 0: `JcInfo=1`, then the short first segment, then `Play()`;
+  - an end-of-run check that no GET of a plugin `.m3u8` without `JcInfo=1` happened in the whole scenario.
+
+### 0.5.15 (BUILT, green): async warm-up before the blocking native Play()
+- **Warm-up** (plugin / native HLS without ResumePlay, the trimmed resume playlist, and every segments-mode `playAt`, i.e. start + seeks):
+  - async playlist fetch (master → variant), then the first segment URL;
+  - `waitHeaders()` (net.ts): async GET that resolves at readyState >= 2 and aborts the body;
+  - only THEN `Play()`.
+- **While waiting:** the busy pill shows "Serwer przygotowuje strumień… (N s)", updated each second. After 90 s an error is shown.
+- **BACK / STOP during the warm-up:** aborts the segment XHR, stops the transcode (`ActiveEncodings`) and leaves the player.
+- **Logs:**
+  - `warmup: playlist N ms, first segment headers N ms (readyState, HTTP)`;
+  - `Play() returned in N ms`;
+  - `warmup cancelled after N ms`.
+- **samsung.ts:**
+  - every native Play / ResumePlay / Stop / Pause / Resume / Jump call is timed, with `native X blocked N ms` logged when > 300 ms;
+  - `Stop()` is skipped on a player that never started;
+  - the restartSafeMs / jumpSafeMs rules are unchanged.
+- **Settings panel:** the mode line shows the active mode clearly, e.g. "auto → wtyczka (natywny HLS)" or "segmenty (wymuszony; auto: wtyczka (natywny HLS))".
+- **Smoke:**
+  - the segment headers are requested before Play;
+  - a pending warm-up shows the status and makes no Play;
+  - BACK during the warm-up aborts, stops the encoding and never calls Play.
+
+### 0.5.13 follow-up (green)
+- **On-screen keyboard** (now the default):
+  - the special-key row (Aa / ąę / Spacja / Usuń / Gotowe) was cut off by 4 px at the panel bottom; the keys moved up 6 px;
+  - fully usable with arrows: letters, then DOWN to the specials row, then "Gotowe" searches and focus goes to the results.
+- **IME guard** (`useIme` stays false): if it is ever re-enabled, `editText` first stops the ImageViewer (Stop + ClearScreen) and starts the IME 5 s later.
+
+### 0.5.11 (BUILT, green)
+- **Safety smoke checks** for the coordinator's 0.5.10 delays (`jumpSafeMs` / `restartSafeMs` ON): an OK right after `Play()` makes no JumpForward and no immediate Stop, and logs "restart in" / "unsafe". The deferred restart runs later.
+- **Prefetch** (`src/jellyfin/prefetch.ts`):
+  - Triggered when focus rests 600 ms on a card (Home / Library / Search). One at a time; the next focus move cancels the pending one.
+  - Loads the item, plus for series the seasons and the first unwatched season's episodes, into an LRU of about 10 items.
+  - Warms images without DOM changes: the backdrop + poster through an XHR (server resize cache, no decode); the logo through a hidden `Image` whose src is released after load.
+  - Details reads through `cachedApi` (renders instantly; in-flight requests are shared) and refreshes in the background when the cache entry is older than 60 s.
+  - The player forgets the item on finish (resume position changed).
+  - Logs: `prefetch item … in N ms` and `details from cache`.
+- **Backings over the video:**
+  - the OSD buttons use the opaque `obtn` / `obtn-f` PNGs;
+  - the busy pill and the toast are opaque;
+  - the bottom OSD gradient ramps to 0.9 by y=70, so titles, status and buttons sit on a strong backing;
+  - the info and track panels were already solid.
+- **Playback info panel:**
+  - Opened from the OSD "Informacje" button; uses the solid panel PNG.
+  - Shows method / mode / transcode reasons, source, video, audio, subtitles + method, what the server sends, trimmed start, position / time mode, buffering count + last duration, jump status, TV memory and the server session's TranscodingInfo (every 3 s while open).
+  - Only changed lines are repainted.
+  - Logged once per start as a `play info` line.
+
+### 0.5.9 (BUILT, green): smoother seek preview, seek commit, arrows-only navigation
+- **Seek preview:**
+  - The first key renders immediately. Key repeats are coalesced into one render in the next tick (marker + bubble + ghost only); the time labels are not touched while previewing.
+  - Perf log: `seek preview marker: js / settled after key`.
+- **Thumbnails:**
+  - A pool of 12 `<img>` sits in ONE fixed 320x146 box (centred above the bar, no longer following the marker).
+  - Showing a thumb is a visibility swap in its own tick (never in the same paint as the marker). Cached thumbs show at once.
+  - Uncached ones load after a 150 ms rest, at most 2 in flight, stale loads cancelled.
+  - Prefetch: the start area when the preview opens, then the next 2 targets with the accelerated step sizes.
+  - Perf log: `thumb N loaded in X ms` / `thumb N shown: js, settled`.
+  - All released when leaving the player.
+- **Seek commit:**
+  - Native jump only FORWARD (checked after 3 s, pos within 20 s).
+  - Backward (or once the jump is broken) = Stop first + immediate restart at the target.
+  - The status reads "Przewijanie do h:mm:ss…" and the frozen target thumb stays until the first time update at the target.
+  - Log lines `seek: native forward / restart (backward) / ...` and `seek: OK -> first frame at the new position N ms`.
+- **Arrows only** (colour keys remain shortcuts):
+  - Home: header bar Szukaj / Odśwież / Ustawienia (UP from the first row).
+  - Library: "Szukaj" button (UP from the first grid row).
+  - Player: UP/DOWN with the OSD up focuses the OSD buttons "Audio i napisy" / "Informacje" (LEFT/RIGHT on the bar = seek preview, RETURN back to the bar).
+  - The on-screen keyboard has "Usuń" / "Gotowe" keys; password login has an on-screen "Zaloguj" button; the info overlay closes with RETURN; hint texts no longer mention colour keys.
+
+### 0.5.4: seek preview + trickplay (BUILT, green)
+- **Seek preview:** LEFT/RIGHT/FF/RW only move a target marker (knob + seek ghost + time bubble); the video keeps playing. The OSD state line reads "OK przewiń • RETURN anuluj".
+  - Step size accelerates on quick repeats (presses less than 1.5 s apart):
+    - LEFT/RIGHT: 10 s → 30 s from the 4th press → 60 s from the 7th;
+    - FF/RW: 60 s → 120 s from the 3rd press → 300 s from the 6th.
+  - Digit keys set a preview target too.
+  - OK = ONE seek: native Jump (plugin HLS, verified after 7 s, else restart at the target), segment switch, or restart.
+  - RETURN cancels; 5 s without keys cancels; STOP still exits.
+  - Remote `jump` command: preview + immediate commit.
+- **Trickplay:**
+  - Needs the plugin feature `trickplay-thumb` plus the item's `Trickplay` field (`api.item` now asks for `Fields=Trickplay`). Items opened from Home rows have no `Trickplay` field, so the player fetches the item once.
+  - Uses the smallest width.
+  - `/JellyCast/Trickplay/{id}/{w}/{idx}.jpg?MediaSourceId&w&h&tx&ty&ApiKey` with idx = floor(target ms / Interval), clamped. The sheets are never loaded.
+  - The thumb is shown above the marker after the target rests 300 ms. One load in flight (polled via `complete`); the src is released on cancel / commit.
+- `stream.ts`: only the `pluginTrickplay` feature flag was added; the coordinator's 0.5.3 start / ResumePlay logic is unchanged.
+
+### Volume OSD (0.5.2 attempt): reverted on request
+- The TV's native volume banner stays: VOL+/VOL-/MUTE are unregistered and `SetBannerState(1)` is called, as in 0.5.1.
+- The Audio-plugin OSD code was removed. No `src/jellyfin/stream.ts` or player seek changes.
+
+### Firmware emulator: BROKEN (not verified there)
+- `run-app.sh` crashes at boot (`CRASH sig=11 pc=43291724`, in libpthread, from `emu_app_main`) before the widget loads.
+- The 0.3.1 release zip crashes the same way, so it is not the app.
+- Clearing stale SysV IPC objects (no emulator was running) did not help.
+- No emulator screenshots of 0.5.x yet.
+
+(Previous 0.3.1 status kept below for reference.)
+
+# JellyCast status
+
+## 0.3.1: safe / diagnosable build (READY)
+
+- **Release:** `release/JellyCast_0.3.1_Europe_20261128.zip` (164,598 bytes) + `release/widgetlist.xml`. Not copied to Caddy.
+- **Checks:** `npm run build` passes: typecheck, ES3, CSS, SpiderMonkey 1.6 load + boot scenario, and the same two runs in the TV's own libJs.so under qemu (`emu/run-js.sh`; skipped if missing).
+- **Safe defaults:**
+  - `useImageViewer`=false; the `<object>` is not even in the page.
+  - `canvasBackdrop`='off'
+  - `imageCacheMB`=8
+  - `lazyCanvases`=true (only bg + strip exist permanently)
+  - `bootDelayMs`=3000 quiet start
+  - `heartbeatMs`=2000
+- **Heartbeat** (`hb:` lines in the bridge log): screen | live canvases + MB | image cache count/MB/loading/queued/failed | backdrop state | DOM node count | paints.
+- **ImageViewer:** strictly serialized when enabled; every call/event logged as `iv: +N ms ...`.
+
+## Bisect plan for the TV (one step at a time, watch the hb lines)
+
+Set flags with `jc.py eval "JellyCast.cmd({cmd:'flags', text:'...'})"`. They apply immediately and persist. `lazyCanvases` and `bootDelayMs` need a widget restart.
+
+Undo everything: `text:'reset'`, then restart the widget.
+
+0. **Defaults.** Leave it on Home for 2 min without keys, then navigate slowly for 2 min.
+   - If it crashes here, the canvas renderer itself is the suspect. Next:
+     - `bootDelayMs=600000` (restart; stays on the boot screen = 2 canvases, no UI) to test bare canvases;
+     - then `imageCacheMB=4`.
+1. `canvasBackdrop=small`: adds a decoded 640x360 image + overlay per hero item.
+2. `imageCacheMB=16`, then `imageCacheMB=25` (the 0.3.0 value).
+3. `lazyCanvases=0` + restart: all 5 canvases permanent, as in 0.3.0.
+4. `useImageViewer=1` (serialized). First idle on Home, no keys: watch the `iv:` lines (InitPlayer, OnBufferingComplete #1/#2). Then navigate slowly, then quickly.
+5. Move towards 0.3.0 behaviour: `ivMinGapMs=0,ivKeyQuietMs=0,ivDoneTimeoutMs=100` (overlapping calls allowed again).
+
+The step where it starts crashing names the cause. The last `hb:` and `iv:` lines before the reset show the memory trend and the last plugin call.

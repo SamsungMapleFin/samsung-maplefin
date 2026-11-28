@@ -1,0 +1,101 @@
+/* JellyCast 0.5.0 (DOM renderer). CSS 2.1 only - Maple 5.1 (2010 Samsung TV):
+   no rgba backgrounds (render near-white), radius, shadow, transform, transition, background-size,
+   flex/grid, calc. Rounded shapes, gradients and glows are PNGs (gen-assets.mjs) at their exact size.
+   Everything inside #app is absolutely positioned with a fixed size (no reflow). */
+#app { position: absolute; left: 0px; top: 0px; width: 960px; height: 540px; overflow: hidden; font-family: Arial; color: #f2f2f5; }
+#app div { position: absolute; overflow: hidden; }
+#app img { position: absolute; border: 0px; }
+#app span { position: static; }
+#app img.il { position: static; vertical-align: -2px; }
+
+/* type scale (px) */
+.s12 { font-size: 12px; line-height: 16px; }
+.s13 { font-size: 13px; line-height: 17px; }
+.s14 { font-size: 14px; line-height: 18px; }
+.s15 { font-size: 15px; line-height: 20px; }
+.s16 { font-size: 16px; line-height: 20px; }
+.s17 { font-size: 17px; line-height: 22px; }
+.s18 { font-size: 18px; line-height: 23px; }
+.s19 { font-size: 19px; line-height: 24px; }
+.s21 { font-size: 21px; line-height: 26px; }
+.s22 { font-size: 22px; line-height: 28px; }
+.s24 { font-size: 24px; line-height: 30px; }
+.s26 { font-size: 26px; line-height: 32px; }
+.s28 { font-size: 28px; line-height: 34px; }
+.s30 { font-size: 30px; line-height: 38px; }
+.s38 { font-size: 38px; line-height: 46px; }
+.s46 { font-size: 46px; line-height: 84px; }
+
+.b { font-weight: bold; }
+.t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c { text-align: center; }
+.r { text-align: right; }
+
+/* colours */
+.c0 { color: #d0d0da; }
+.c0b { color: #c0c0cc; }
+.c1 { color: #f2f2f5; }
+.c2 { color: #a0a0b0; }
+.c3 { color: #6a6a7a; }
+.ca { color: #00a4dc; }
+.cd { color: #0b0b10; }
+.kr { color: #ff5a5a; font-weight: bold; }
+.kg { color: #5ad25a; font-weight: bold; }
+.ky { color: #f5c518; font-weight: bold; }
+.kb { color: #5a9aff; font-weight: bold; }
+
+/* surfaces (solid colours only) */
+.bg { background-color: #0b0b10; }
+.ph { background-color: #1d1d25; }
+.sf { background-color: #16161e; }
+.sf2 { background-color: #22222a; }
+.acc { background-color: #00a4dc; }
+.line { background-color: #2a2a36; }
+.trk { background-color: #3a3a46; }
+.fill { background-color: #00a4dc; }
+.ghost { background-color: #7a5a8c; }
+.black { background-color: #000000; }
+
+.chip { border: 1px solid #a0a0b0; padding: 0px 4px; font-size: 12px; color: #d0d0da; }
+
+/* pill buttons 210x44 (PNG background, focus = swap to the white pill + dark text) */
+.btn { text-overflow: ellipsis; background-image: url(img/btn.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 16px; line-height: 44px; text-align: center; white-space: nowrap; }
+.btnf { text-overflow: ellipsis; background-image: url(img/btn-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 16px; line-height: 44px; text-align: center; font-weight: bold; white-space: nowrap; }
+/* narrow pills 186x44 (3 per 640 px panel) */
+.btnn { background-image: url(img/btn-n.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 15px; line-height: 44px; white-space: nowrap; }
+.btnnf { background-image: url(img/btn-nf.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 44px; font-weight: bold; white-space: nowrap; }
+/* season tabs 150x36 */
+.tab { text-overflow: ellipsis; color: #a0a0b0; font-size: 15px; line-height: 36px; text-align: center; white-space: nowrap; }
+.tabs { text-overflow: ellipsis; color: #f2f2f5; font-size: 15px; line-height: 36px; text-align: center; font-weight: bold; white-space: nowrap; }
+.tabf { text-overflow: ellipsis; background-image: url(img/tab-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 36px; text-align: center; font-weight: bold; white-space: nowrap; }
+/* on-screen keyboard keys 60x40 */
+.key { background-image: url(img/key.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 16px; line-height: 40px; text-align: center; white-space: nowrap; }
+.keyf { background-image: url(img/key-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 16px; line-height: 40px; text-align: center; font-weight: bold; white-space: nowrap; }
+/* wide keys 124x40 */
+.keyw { text-overflow: ellipsis; background-image: url(img/keyw.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 15px; line-height: 40px; text-align: center; white-space: nowrap; }
+.keywf { text-overflow: ellipsis; background-image: url(img/keyw-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 40px; text-align: center; font-weight: bold; white-space: nowrap; }
+/* text fields 520x46 (login) and 600x46 (search) */
+.fld { background-image: url(img/field.png); background-repeat: no-repeat; }
+.fldf { background-image: url(img/field-f.png); background-repeat: no-repeat; }
+.fls { background-image: url(img/field-s.png); background-repeat: no-repeat; }
+.flsf { background-image: url(img/field-sf.png); background-repeat: no-repeat; }
+/* side menu rows 372x34 */
+.mrow { text-overflow: ellipsis; color: #d0d0da; font-size: 15px; line-height: 34px; white-space: nowrap; }
+.mrowf { text-overflow: ellipsis; background-image: url(img/row-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 34px; font-weight: bold; white-space: nowrap; }
+/* settings rows 560x36 */
+.srow { text-overflow: ellipsis; color: #d0d0da; font-size: 15px; line-height: 36px; white-space: nowrap; }
+.srowf { text-overflow: ellipsis; background-image: url(img/srow-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 36px; font-weight: bold; white-space: nowrap; }
+
+/* subtitles: solid black box behind the text (no text-shadow on Maple) */
+.sub { text-align: center; font-size: 24px; line-height: 32px; font-weight: bold; color: #ffffff; }
+.sub span { background-color: #000000; padding: 0px 8px; }
+
+/* native IME input (Samsung): plain solid field, placed over the app's field */
+.imein { position: absolute; z-index: 50; visibility: hidden; background-color: #22222a; color: #f2f2f5; border: 0px; font-family: Arial; font-size: 18px; padding: 0px 12px; }
+
+/* small header / OSD buttons 120x32 (arrow-reachable actions) */
+.hb { text-overflow: ellipsis; background-image: url(img/hbtn.png); background-repeat: no-repeat; color: #d0d0da; font-size: 14px; line-height: 32px; text-align: center; white-space: nowrap; }
+.hbf { text-overflow: ellipsis; background-image: url(img/hbtn-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 14px; line-height: 32px; text-align: center; font-weight: bold; white-space: nowrap; }
+/* the same over the video plane (transparent page): solid pre-rendered backing */
+.ob { text-overflow: ellipsis; background-image: url(img/obtn.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 14px; line-height: 32px; text-align: center; white-space: nowrap; }
+.obf { text-overflow: ellipsis; background-image: url(img/obtn-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 14px; line-height: 32px; text-align: center; font-weight: bold; white-space: nowrap; }

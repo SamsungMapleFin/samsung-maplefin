@@ -1,0 +1,287 @@
+<p align="center">
+  <img src="docs/logo.png" alt="SamsungMapleFin" width="128" height="128">
+</p>
+
+<h1 align="center">SamsungMapleFin</h1>
+
+<p align="center">
+  A Jellyfin client for 2010 Samsung Smart TVs (Internet@TV, "Maple" browser).<br>
+  Your 15-year-old TV, your own media server, a modern-looking UI.
+</p>
+
+<p align="center">
+  <a href="https://github.com/SamsungMapleFin/samsung-maplefin/actions/workflows/ci.yml"><img src="https://github.com/SamsungMapleFin/samsung-maplefin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/SamsungMapleFin/samsung-maplefin/releases"><img src="https://img.shields.io/github/v/release/SamsungMapleFin/samsung-maplefin?color=00a4dc" alt="Release"></a>
+  <img src="https://img.shields.io/badge/TV-Samsung%20C--series%20(2010)-aa5cc3" alt="Samsung C-series 2010">
+  <img src="https://img.shields.io/badge/license-GPL--2.0--or--later-555" alt="GPL-2.0-or-later">
+</p>
+
+---
+
+The 2010 Samsung TVs can still install "user applications": HTML/JavaScript widgets that run in the TV's
+built-in Maple browser (JavaScript 1.6, CSS 2.1, 960x540, a few MB of memory). SamsungMapleFin is written in
+TypeScript and compiled into a single ES3 bundle that runs there, talks to your Jellyfin server and plays
+video through the TV's own hardware player.
+
+For the smoothest playback, also install the
+**[SamsungMapleFin server plugin](https://github.com/SamsungMapleFin/jellyfin-plugin-samsungmaplefin)** on
+your Jellyfin server.
+
+## Screenshots
+
+> Screenshots will be added here (taken with a demo library).
+
+## Features
+
+- **Sign in** with Quick Connect or user name + password.
+- **Server selection** on first start: known servers, automatic search on the local network (port 8096) or
+  manual address entry on the on-screen keyboard; you can switch servers later in Settings.
+- **Home** with a hero area (backdrop via the TV's hardware image decoder, title, overview) and rows for
+  Continue Watching, Next Up, latest items and your libraries.
+- **Library** grid, **search**, **details** for movies, series (seasons, episode pages) and episodes, with
+  resume / play from the beginning.
+- **Playback** through the TV's native player:
+  - with the server plugin: one continuous native HLS stream, fast resume, native forward seek;
+  - without it: Jellyfin's transcoded segments played one after another ("segments" mode).
+- **Seek preview** with trickplay thumbnails (server plugin + Jellyfin trickplay images), accelerated
+  skipping, number keys to jump.
+- **Audio and subtitle track** selection (remembered per series). Text subtitles (SRT, VTT, ASS/SSA) are
+  drawn by the app; image subtitles are burned in by the server. Configurable subtitle method.
+- **Playback info** panel (direct play / transcode reasons, codecs, bitrates, buffering).
+- **92 languages**: the UI uses Jellyfin's own translations (jellyfin-web), language picked from the TV or
+  chosen in Settings.
+- Fully usable with the arrow keys and OK; colour keys work as shortcuts.
+- No extra software needed on the network besides your Jellyfin server and, once for installation, any web server.
+
+## Compatibility
+
+| | |
+|---|---|
+| Tested TV | Samsung **LE37C650** (C-series 2010, Internet@TV, Maple 5.1 browser), firmware T-VALDEUC… |
+| Likely to work | other 2010 Samsung C-series TVs / Blu-ray players with Internet@TV (LCD, LED, plasma) |
+| Not supported | 2011+ models (Smart Hub, newer SDKs: they need a different packaging) and pre-2010 models |
+| Jellyfin server | current releases, reachable over plain **http** on your LAN (e.g. `http://<jellyfin-host>:8096`) |
+| Server plugin | optional, recommended; see the [plugin repo](https://github.com/SamsungMapleFin/jellyfin-plugin-samsungmaplefin) for supported Jellyfin versions |
+
+Reports for other models are welcome: please open an issue with the model number, the firmware version
+(Menu → Support → Software Upgrade) and what works.
+
+## Installation on the TV
+
+The 2010 firmware cannot install apps from USB. It can, however, download "user applications" from a web
+server on your local network with the developer account `develop`. You need a computer (or NAS, Raspberry Pi,
+router with a web server, ...) in the same network for the installation; it does not need to stay on
+afterwards.
+
+### 1. Get the widget
+
+Download `SamsungMapleFin_<version>_Europe_<date>.zip` and `widgetlist.xml` from the
+[latest release](https://github.com/SamsungMapleFin/samsung-maplefin/releases/latest)
+(or [build it yourself](#building-from-source)).
+
+### 2. Serve it on your network
+
+The TV requests `http://<web-server>/widgetlist.xml` on **port 80** and then downloads the zip from the URL
+in that file. Create this layout:
+
+```
+www/
+├── widgetlist.xml
+└── Widgets/
+    └── SamsungMapleFin_0.5.21_Europe_20261128.zip
+```
+
+`widgetlist.xml` must name the exact zip file, its size in bytes and the address of your web server (the
+release file has `YOUR-WEB-SERVER` as a placeholder):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<rsp stat="ok">
+<list>
+<widget id="SamsungMapleFin">
+<title>SamsungMapleFin</title>
+<compression type="zip" size="293411"/>
+<description/>
+<download>http://192.0.2.10/Widgets/SamsungMapleFin_0.5.21_Europe_20261128.zip</download>
+</widget>
+</list>
+</rsp>
+```
+
+(`192.0.2.10` stands for your computer's LAN address; `size` is the zip size, e.g. `stat -c %s <zip>`.)
+
+Any web server works. The quickest is Python:
+
+```sh
+cd www
+sudo python3 -m http.server 80        # port 80 is required; stop it with Ctrl+C after the installation
+```
+
+Check from another device that `http://<your-ip>/widgetlist.xml` opens.
+
+### 3. Log in as `develop` on the TV
+
+1. Press **Internet@TV** on the remote.
+2. Press the **red (A)** button to open the login, choose **Create Account**.
+3. Enter the user name **`develop`** and a PIN of your choice, confirm.
+4. Log in with the `develop` account (red button → select `develop` → enter the PIN).
+
+### 4. Synchronize
+
+1. Still in Internet@TV, open **Settings** (Tools button or the settings item at the bottom of the screen).
+2. Go to **Developer** → **IP Address setup** and enter the IP address of your web server.
+3. Choose **Synchronize user applications** (*User Application Synchronization*). The TV downloads and
+   installs the widget; a progress bar is shown.
+4. Leave the menu. **SamsungMapleFin** now appears in the Internet@TV widget list (with a "user" marker).
+
+To update the app later, replace the zip (and its name/size in `widgetlist.xml`) and synchronize again.
+
+### 5. First start
+
+1. Start SamsungMapleFin from the widget list.
+2. **Choose your server:** pick it from the list found on your network, or enter its address
+   (`192.168.1.20` becomes `http://192.168.1.20:8096`).
+3. **Sign in** with Quick Connect (approve the code in another Jellyfin app: Settings → Quick Connect) or with
+   user name and password.
+
+### 6. Recommended: the server plugin
+
+Without the plugin the app plays Jellyfin's transcoded segments one after another, which works everywhere
+but leaves a **short gap every 30 seconds** and makes seeking slower. The
+[SamsungMapleFin Jellyfin plugin](https://github.com/SamsungMapleFin/jellyfin-plugin-samsungmaplefin)
+adapts Jellyfin's HLS stream to what the 2010 player understands; the app detects it automatically
+(Settings shows the active stream mode) and switches to one continuous stream with native seeking and
+trickplay thumbnails. It only adds its own endpoints and does not change anything for other clients.
+
+## Troubleshooting
+
+<details>
+<summary><b>The TV does not find the app when synchronizing</b></summary>
+
+- The web server must answer on port 80: `http://<ip>/widgetlist.xml` (no port in the IP setting).
+- The `<download>` URL must be reachable from the TV and point to the exact zip name; `size` must match.
+- You must be logged in as `develop` in Internet@TV.
+- Some firewalls block port 80 by default (e.g. `ufw allow 80/tcp`).
+</details>
+
+<details>
+<summary><b>The TV restarts or freezes</b></summary>
+
+The 2010 firmware resets the whole TV on some media plugin misuse; the app avoids the known cases. Practical rules:
+
+- Do not synchronize, delete or update the widget while a video is playing; stop playback and exit the app first.
+- If the TV hangs (no reaction to the remote for a minute), power-cycle it: switch it off at the mains and
+  back on after ~10 seconds.
+- To restart the app, exit with **EXIT** (or RETURN on the home screen) and start it again.
+</details>
+
+<details>
+<summary><b>Server not found / cannot connect</b></summary>
+
+- Use the server's plain `http://` LAN address and port (default `8096`). The TV's 2010 TLS stack cannot talk
+  to modern HTTPS servers, so reverse-proxy HTTPS addresses do not work.
+- The automatic search only scans the TV's own /24 network on port 8096; enter other addresses manually.
+- Check *Allow remote connections* / the LAN networks setting in Jellyfin if the server refuses the TV.
+</details>
+
+<details>
+<summary><b>Playback stutters, has gaps or does not start</b></summary>
+
+- Install the server plugin (see above).
+- The TV only decodes H.264 video with AAC/MP3 audio up to 1080p; everything else is transcoded by Jellyfin,
+  so the server must be able to transcode in real time (hardware acceleration helps).
+- Settings → Logs shows the app's recent log lines; the playback info panel (OSD → Info) shows what the
+  server sends and why it transcodes.
+</details>
+
+## Building from source
+
+Requirements: Node.js 22+, npm.
+
+```sh
+npm ci
+npm ci --prefix tools/lint    # ESLint toolchain (separate: typescript-eslint does not support the app's TypeScript yet)
+npm run build                 # release build -> dist/
+WIDGET_HOST=<web-server-ip> npm run package   # -> release/SamsungMapleFin_<ver>_Europe_<date>.zip + widgetlist.xml
+```
+
+| Command | Output | |
+|---|---|---|
+| `npm run build` | `dist/` | release build: no default server, no remote console. Runs the typecheck, ESLint, the ES3 check, the CSS 2.1 check, the i18n check, the release guard and the SpiderMonkey 1.6 load test |
+| `npm run build:debug` | `dist-debug/` | debug build: adds the remote debug console and bakes in the defaults from `.env.debug` (copy `.env.debug.example`); runs the full smoke scenario |
+| `npm run build:all` | both | |
+| `npm run package` | `release/` | release build + widget zip + `widgetlist.xml` (`WIDGET_HOST` = your web server) |
+| `npm run lint` | | ESLint over `src/` |
+| `npm run gallery:shots` | `gallery/shots/*.png` | screenshots of every screen in the desktop emulator (Playwright, demo data) |
+| `npm run dev` | | desktop emulator in a modern browser (Vite) |
+| `node tools/i18n-sync.mjs --fetch` | `i18n/vendor/` | refresh the jellyfin-web translations (tag pinned in the script) |
+
+### Smoke tests
+
+`smoke-sm16.mjs` loads the bundle and drives a scripted scenario (login, home, details, playback, seeking,
+subtitles, ...) against stubbed TV plugins in two JavaScript engines:
+
+1. **SpiderMonkey 1.6**, the engine generation of the TV, as a desktop shell.
+   `.github/ci/build-sm16.sh <dir>` builds it from Mozilla's original `js-1.60` source tarball.
+2. **The TV's own engine**: `libJs.so` from the official firmware, run under `qemu-arm-static`
+   (skipped when it is not available). `.github/ci/tv-engine/prepare.sh <firmware.exe> <dir>` downloads
+   nothing by itself: give it the firmware `.exe` from Samsung's download center (e.g. LE37C650, T-VALDEUC);
+   it decrypts the two images, extracts only glibc, libstdc++ and `libJs.so`, cross-compiles a tiny shell
+   (`jsrun.c`, needs clang + ld.lld) and writes `<dir>/run-js.sh`. The decryption key is not part of this
+   repository: it is the public SamyGO C-series key (`samygo_patcher.py`), passed as `SAMYGO_SECRET`.
+   No firmware files are ever committed.
+
+### For developers: debug shell and bridge
+
+Re-synchronizing the widget for every change is slow, so development uses a small **debug shell** widget
+(`debug-shell/`) that is installed once and then hot-loads the latest debug build from your computer, plus a
+**bridge** (`debug-shell/bridge/bridge.py`) that receives the app's logs and lets you run commands on the TV.
+
+```sh
+cp .env.debug.example .env.debug          # SERVER=http://<jellyfin-host>:8096, BRIDGE=http://<dev-server>:8100
+npm run build:debug
+cp debug-shell/local.env.example debug-shell/local.env   # DEV_HOST=<dev-server>, optional PUBLISH_DIR
+debug-shell/build.sh                      # -> debug-shell/out/<zip> + widgetlist.xml (or published to PUBLISH_DIR)
+python3 debug-shell/bridge/bridge.py      # port 8100; open http://localhost:8100/monitor
+python3 debug-shell/bridge/jc.py eval 'document.title'
+```
+
+Install the debug shell like the normal widget. On start it waits for commands from the bridge (ENTER on
+the remote starts the bundled app); `tools/tvreload.sh <version>` reloads the TV safely and boots the newest
+build from `<dev-server>/dev/`. `tools/tvkey.py <tv-ip> KEY_...` presses remote keys over the network and
+`tools/tvdump.py` copies text files from the TV through the console.
+
+### Continuous integration
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` → `build` | push, pull request | `npm ci`, ESLint, release + debug builds with all checks and the SpiderMonkey 1.6 smoke tests (shell built from source and cached), packages the widget and uploads `release/`, `dist/` and `dist-debug/` as an artifact |
+| `ci.yml` → `gallery` | push, pull request | `npm run gallery:shots` in headless Chromium, uploads the screenshots as an artifact |
+| `ci.yml` → `tv-engine` | push, pull request, manual (optional `firmware_url`) | downloads the official firmware, extracts the TV's JS engine (cached) and runs the smoke tests in it. Runs only when the repository secret `SAMYGO_SECRET` is set; otherwise it is skipped with a notice |
+| `release.yml` | tag `v<version>` | checks that the tag matches `version` in `src/config.ts`, builds and packages, creates a GitHub release with the widget zip, a `widgetlist.xml` template and a changelog from the commits since the previous tag |
+| `i18n-weekly.yml` | weekly, manual | updates the translations to the latest jellyfin-web release; if strings changed, bumps the patch version, commits, tags and runs the release (set a `RELEASE_TOKEN` secret if you want the tag push itself to trigger `release.yml`) |
+
+## Known limitations
+
+- **No HTTPS** to modern servers: the TV's TLS stack is from 2010. Use the server's LAN `http://` address.
+- The UI is **960x540** (the widget resolution of these TVs); video plays at the panel's full resolution.
+- There is **no native subtitle API** for streamed video: text subtitles are drawn by the app, image subtitles
+  (PGS, VobSub) are burned in by the server (transcode).
+- The TV decodes H.264 + AAC/MP3 only; other formats are transcoded by Jellyfin.
+- Memory and CPU are very limited: images are loaded in small batches, and very large libraries page slowly.
+- Synchronized user applications are tied to the `develop` account mechanism of the firmware.
+
+## Credits
+
+- [Jellyfin](https://jellyfin.org): the free software media system this app is a client for.
+- UI translations from [jellyfin-web](https://github.com/jellyfin/jellyfin-web) (GPL-2.0), vendored in
+  `i18n/vendor/` (see `i18n/vendor/NOTICE`); thanks to all Jellyfin translators.
+- Widget icons: the Jellyfin logo, © the Jellyfin project.
+- Bundled polyfills: [es5-shim](https://github.com/es-shims/es5-shim) (MIT), [JSON 3](https://github.com/bestiejs/json3)
+  (MIT), [promise-polyfill](https://github.com/taylorhakes/promise-polyfill) (MIT).
+
+SamsungMapleFin is an independent project, not affiliated with Samsung or the Jellyfin project.
+
+## License
+
+[GPL-2.0-or-later](LICENSE).

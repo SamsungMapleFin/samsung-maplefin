@@ -1,0 +1,77 @@
+// Build-time defaults (override at runtime through storage / the settings screen).
+
+/**
+ * How the player gets the stream (see jellyfin/stream.ts resolveStreamUrl):
+ *  - 'plugin'   : the SamsungMapleFin Jellyfin server plugin is installed (GET /SamsungMapleFin/Info,
+ *                 older /JellyCast/Info): its HLS playlist + '|COMPONENT=HLS' for the TV's NATIVE
+ *                 HLS player -> seamless playback
+ *  - 'segments' : without the plugin: direct play when possible, otherwise Jellyfin's HLS VOD
+ *                 playlist (main.m3u8) is fetched by the app and its TS segments are played one after
+ *                 another with Player.Play()
+ */
+export type StreamMode = 'plugin' | 'segments';
+/** user preference: 'auto' = 'plugin' when the server plugin answers, else 'segments' */
+export type StreamPref = 'auto' | StreamMode;
+export const STREAM_PREFS: StreamPref[] = ['auto', 'plugin', 'segments'];
+
+/** build-time values (vite define): release = no server, no debug console; debug = .env.debug */
+declare const __DEBUG__: boolean;
+declare const __DEF_SERVER__: string;
+declare const __DEF_BRIDGE__: string;
+export const DEBUG_BUILD = __DEBUG__;
+
+export const config = {
+  clientName: 'SamsungMapleFin',
+  version: '0.5.22',
+  /** native Jump only after Play() + this (and >= 3 time updates): an early JumpForward reset the TV */
+  jumpSafeMs: 5000,
+  /** Stop()/restart no sooner than this after Play() */
+  restartSafeMs: 3000,
+  /** default Jellyfin server: empty in release builds (server screen); the debug build injects one */
+  server: __DEF_SERVER__,
+  /** debug build only: the developer's bridge (remote console); empty in release builds */
+  bridge: __DEF_BRIDGE__,
+  /** default stream policy, can be switched at runtime (yellow key on Home) and is persisted */
+  streamMode: 'auto' as StreamPref,
+  /** HLS segment length for the plugin / native HLS path (s) */
+  pluginSegmentLength: 6,
+  /** HLS segment length requested from Jellyfin in 'segments' mode (s); uniform, so the ~1 s gap
+   *  between segments happens once per segmentLength */
+  segmentLength: 30, // 60 s made resume take ~14 s on the TV (server must finish a whole segment)
+  /** delay between OnRenderingComplete and Play(next segment): Play inside the callback fails */
+  segmentGapMs: 10,
+  /** TV app area */
+  width: 960,
+  height: 540,
+  maxStreamingBitrate: 20000000,
+  /** player buffer (Samsung SetTotalBufferSize) */
+  playerBufferBytes: 20 * 1024 * 1024,
+  /** progress report interval to /Sessions/Playing/Progress */
+  progressIntervalMs: 10000,
+  /** OSD auto-hide */
+  osdHideMs: 4000,
+  /** library grid page size (multiple of the grid's column count) */
+  libraryPageSize: 42,
+  // ---- runtime flags (JellyCast.config.<flag>; JellyCast.cmd({cmd:'flags', text:'a=1,b=2'}) sets AND
+  //      persists, text:'reset' clears) ----
+  /** hardware backdrop via the ImageViewer plugin (plain dark page when off or when it fails) */
+  useImageViewer: true,
+  /** native IME (Common/IME/ime2.js) for text fields; off / failing -> on-screen keyboard */
+  useIme: false, // 0.5.12: loading ime2.js (search, ImageViewer backdrop shown) reset the whole TV -> on-screen keyboard
+  /** give up waiting for ime2.js after this long (-> on-screen keyboard) */
+  imeLoadTimeoutMs: 5000,
+  /** quiet start: no data loading / heavy work for this long after boot */
+  bootDelayMs: 300,
+  /** heartbeat log line (DOM size, images, backdrop state); 0 = off */
+  heartbeatMs: 5000,
+  /** ImageViewer: min gap between swaps, wait for decode, no swap within this time after a key */
+  ivMinGapMs: 1500,
+  ivDoneTimeoutMs: 3000,
+  ivKeyQuietMs: 1000,
+  /** big text blocks (hero) follow focus only after it rested this long */
+  heroRestMs: 700,
+};
+
+/** where the app's own PNG assets live: next to app.js (hot-loaded dev builds come from the dev
+ *  server, the installed widget's img/ may be an older version) - set at boot */
+export const IMG = { b: 'img/' };

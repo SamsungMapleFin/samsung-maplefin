@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      firmware_url:
+        description: "Samsung firmware (.exe) URL for the TV engine smoke test (default: LE37C650 T-VALDEUC 3018.1)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # official firmware of the reference TV (Samsung LE37C650, T-VALDEUC 3018.1) from Samsung's download center
+  DEFAULT_FIRMWARE_URL: https://org.downloadcenter.samsung.com/downloadfile/ContentsFile.aspx?CDSite=UNI_PL&OriginYN=N&ModelType=N&ModelName=LE37C650L1W&CttFileID=5519292&CDCttType=FM&VPath=FM%2F201308%2F20130813192526271%2FT-VALDEUC-3018.1.exe
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Lint
+        run: |
+          if node -e "process.exit(require('./package.json').scripts.lint ? 0 : 1)"; then
+            npm run lint
+          else
+            echo "::notice::no lint script, skipped"
+          fi
+
+      # typecheck, ESLint, ES3 check, CSS 2.1 check, i18n check, release guard and the
+      # SpiderMonkey 1.6 load test of dist/
+      - name: Release build + checks
+        run: npm run build
+
+      # the debug build bakes in SERVER / BRIDGE from .env.debug (git-ignored); in CI they are the
+      # test addresses the smoke scenario expects (any bridge address works; logs go through it)
+      - name: Debug build + full SpiderMonkey 1.6 smoke scenario
+        run: |
+          if [ ! -f .env.debug ]; then
+            SERVER=$(grep -oE 'http://[A-Za-z0-9.-]+:8096' smoke/scenario.js | head -1)
+            printf 'SERVER=%s\nBRIDGE=http://bridge.test:8100\n' "${SERVER:-http://jellyfin.test:8096}" > .env.debug
+          fi
+          npm run build:debug
+
+      - name: Package widget (zip + example widgetlist.xml)
+        env:
+          WIDGET_HOST: YOUR-WEB-SERVER
+        run: node package-widget.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samsung-maplefin-${{ github.sha }}
+          path: |
+            release/
+            dist/
+            dist-debug/
+          if-no-files-found: warn
+          retention-days: 30
+
+  gallery:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Screen gallery (Playwright)
+        id: shots
+        run: |
+          if ! node -e "process.exit(require('./package.json').scripts['gallery:shots'] ? 0 : 1)"; then
+            echo "::notice::no gallery:shots script, skipped"
+            exit 0
+          fi
+          npx playwright-core install --with-deps chromium
+          npm run gallery:shots
+          echo "done=1" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.shots.outputs.done == '1'
+        with:
+          name: gallery-shots-${{ github.sha }}
+          path: gallery/shots/
+          retention-days: 30
+
+  # The same smoke tests in the TV's own JS engine (libJs.so from the official firmware, under
+  # qemu-arm). Optional: it needs the SamyGO C-series firmware key as repository secret SAMYGO_SECRET
+  # and is skipped without it. The firmware is downloaded from Samsung, only ~5 MB of libraries are
+  # kept (in the Actions cache), nothing is committed.
+  tv-engine:
+    runs-on: ubuntu-24.04
+    env:
+      SAMYGO_SECRET: ${{ secrets.SAMYGO_SECRET }}
+      FIRMWARE_URL: ${{ inputs.firmware_url }}
+    steps:
+      - name: Check prerequisites
+        id: pre
+        run: |
+          if [ -z "$SAMYGO_SECRET" ]; then
+            echo "::notice::TV engine smoke test skipped: repository secret SAMYGO_SECRET is not set (see README)"
+            exit 0
+          fi
+          URL=${FIRMWARE_URL:-$DEFAULT_FIRMWARE_URL}
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf '%s' "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.pre.outputs.url != ''
+
+      - name: Cache TV engine (libraries + jsrun)
+        if: steps.pre.outputs.url != ''
+        id: tvcache
+        uses: actions/cache@v4
+        with:
+          path: ~/tv-engine
+          key: tv-engine-${{ steps.pre.outputs.key }}-${{ hashFiles('.github/ci/tv-engine/*') }}
+
+      - name: Install qemu-user-static
+        if: steps.pre.outputs.url != ''
+        run: sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static
+
+      - name: Download firmware and extract the JS engine
+        if: steps.pre.outputs.url != '' && steps.tvcache.outputs.cache-hit != 'true'
+        id: prep
+        env:
+          URL: ${{ steps.pre.outputs.url }}
+        run: |
+          sudo apt-get install -y -q 7zip clang lld
+          if ! curl -sSfL --retry 3 -o "$RUNNER_TEMP/firmware.exe" "$URL"; then
+            echo "::warning::firmware download failed ($URL); TV engine smoke test skipped"
+            exit 0
+          fi
+          .github/ci/tv-engine/prepare.sh "$RUNNER_TEMP/firmware.exe" ~/tv-engine
+          rm -f "$RUNNER_TEMP/firmware.exe"
+
+      - name: Check the engine
+        if: steps.pre.outputs.url != ''
+        id: ready
+        run: |
+          if [ -x ~/tv-engine/run-js.sh ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: ./.github/actions/setup
+        if: steps.ready.outputs.ok == '1'
+
+      - name: Link the TV engine for smoke-sm16.mjs
+        if: steps.ready.outputs.ok == '1'
+        run: .github/ci/compat-paths.sh ~/sm16 ~/tv-engine
+
+      # smoke-sm16.mjs runs the load test and the scenario in both engines when the TV engine is present
+      - name: Builds + smoke tests in the TV engine
+        if: steps.ready.outputs.ok == '1'
+        run: |
+          if [ ! -f .env.debug ]; then
+            SERVER=$(grep -oE 'http://[A-Za-z0-9.-]+:8096' smoke/scenario.js | head -1)
+            printf 'SERVER=%s\nBRIDGE=http://bridge.test:8100\n' "${SERVER:-http://jellyfin.test:8096}" > .env.debug
+          fi
+          npm run build
+          npm run build:debug

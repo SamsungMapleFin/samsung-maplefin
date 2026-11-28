@@ -1,0 +1,14 @@
+{
+  "name": "samsungmaplefin-lint",
+  "private": true,
+  "type": "module",
+  "description": "ESLint for ../../src with its own TypeScript 5.x (typescript-eslint does not support the app's TypeScript 7 yet)",
+  "scripts": {
+    "lint": "cd ../.. && node tools/lint/node_modules/eslint/bin/eslint.js --max-warnings 0 src"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.74.0"
+  }
+}

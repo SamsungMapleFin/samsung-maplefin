@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>JellyCast – emulator TV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 13px/1.4 system-ui, sans-serif; }
+  #emu { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 12px; height: 100%; box-sizing: border-box; }
+  #emu-wrap { grid-column: 1; grid-row: 1; }
+  #emu-screen { position: relative; overflow: hidden; border: 6px solid #222; border-radius: 6px; box-shadow: 0 0 40px #000; }
+  #emu-tv { position: absolute; left: 0; top: 0; width: 960px; height: 540px; transform-origin: 0 0; background: #000; overflow: hidden; }
+  #emu-video { position: absolute; left: 0; top: 0; width: 960px; height: 540px; background: #000; visibility: hidden; }
+  #emu-tv #app { z-index: 1; }
+  #anchor { position: absolute; left: 0; top: 0; width: 10px; height: 10px; font-size: 8px; color: #0b0e17; z-index: 2; outline: none; text-decoration: none; }
+  #emu-exit { display: none; position: absolute; inset: 0; z-index: 5; background: #000; color: #888; font-size: 28px; text-align: center; padding-top: 240px; }
+  #emu-side { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 10px; }
+  #emu-remote { background: #1d1d1d; border-radius: 18px; padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; user-select: none; }
+  #emu-remote button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 8px 0; font-size: 13px; cursor: pointer; }
+  #emu-remote button:active { background: #555; }
+  #emu-remote .red { background: #a22; } #emu-remote .green { background: #2a2; } #emu-remote .yellow { background: #aa2; color: #000; } #emu-remote .blue { background: #22a; }
+  #emu-remote .wide { grid-column: span 3; }
+  #emu-remote .ok { background: #555; font-weight: bold; }
+  #emu-remote .sp { visibility: hidden; }
+  #emu-log { grid-column: 1; grid-row: 2; background: #0a0a0a; border: 1px solid #222; font: 12px/1.35 ui-monospace, monospace; padding: 6px 8px; overflow: auto; white-space: pre-wrap; min-height: 120px; }
+  #emu-log .l-error, #emu-log .l-player { color: #f77; } #emu-log .l-key { color: #888; } #emu-log .l-emu { color: #7cf; } #emu-log .l-play { color: #7f7; } #emu-log .l-screen { color: #fc7; }
+  .emu-help { color: #888; font-size: 12px; }
+  .emu-help b { color: #bbb; }
+  #emu-reset { background: #333; color: #ccc; border: 0; border-radius: 6px; padding: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="emu">
+  <div id="emu-wrap">
+    <div id="emu-screen">
+      <div id="emu-tv">
+        <video id="emu-video" playsinline></video>
+        <img id="emu-iv" alt="" style="position:absolute;left:0;top:0;width:960px;height:540px;object-fit:cover;visibility:hidden">
+        <div id="app"></div>
+        <a id="anchor" href="javascript:void(0);" onkeydown="JellyCast.key(event);">.</a>
+        <div id="emu-exit">Widget zamknięty (sendExitEvent) – odśwież stronę</div>
+      </div>
+    </div>
+  </div>
+  <div id="emu-log"></div>
+  <div id="emu-side">
+    <div id="emu-remote">
+      <button data-k="red" class="red">A</button><button data-k="green" class="green">B</button><button data-k="yellow" class="yellow">C</button>
+      <button data-k="blue" class="blue">D</button><button data-k="info">INFO</button><button data-k="tools">TOOLS</button>
+      <button class="sp">.</button><button data-k="up">&#9650;</button><button class="sp">.</button>
+      <button data-k="left">&#9664;</button><button data-k="enter" class="ok">OK</button><button data-k="right">&#9654;</button>
+      <button class="sp">.</button><button data-k="down">&#9660;</button><button class="sp">.</button>
+      <button data-k="back">RETURN</button><button data-k="exit">EXIT</button><button data-k="stop">&#9632;</button>
+      <button data-k="rw">&#9194;</button><button data-k="play">&#9654;</button><button data-k="pause">&#10073;&#10073;</button>
+      <button data-k="ff">&#9193;</button><button data-k="0">0</button><button data-k="1">1</button>
+      <button data-k="2">2</button><button data-k="3">3</button><button data-k="4">4</button>
+      <button data-k="5">5</button><button data-k="6">6</button><button data-k="7">7</button>
+      <button data-k="8">8</button><button data-k="9">9</button><button class="sp">.</button>
+    </div>
+    <div class="emu-help">
+      <b>Klawiatura</b> (fokus na ekranie TV):<br>
+      strzałki, <b>Enter</b> = OK, <b>Backspace/Esc</b> = RETURN,<br>
+      <b>Spacja/P</b> = pauza, <b>S</b> = stop, <b>F/R</b> = FF/RW,<br>
+      <b>0-9</b>, <b>F1-F4</b> = A/B/C/D, <b>I</b> = INFO.<br>
+      Klawisze trafiają tylko do kotwicy, jak na TV.
+    </div>
+    <button id="emu-reset">Wyczyść ustawienia (wyloguj)</button>
+  </div>
+</div>
+<script type="module" src="/src/emu.ts"></script>
+</body>
+</html>

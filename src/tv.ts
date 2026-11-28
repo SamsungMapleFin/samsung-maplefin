@@ -1,0 +1,27 @@
+// TV entry (bundled to dist/app.js as the global `JellyCast`). Loading the bundle has no side
+// effects; tv/index.html calls JellyCast.boot() from body onload, and the key anchor calls
+// JellyCast.key(event).
+import './ui/app.css';
+import { app } from './app';
+import { boot as bootApp, debugCommand, keyEvent, mirrorChunk } from './main';
+import { samsung } from './platform/samsung';
+import { config } from './config';
+import { streamEnv } from './jellyfin/stream';
+import { cueIndex, cueLines, loadSubs, subsFocus } from './ui/subs';
+import { applySubMethod, isTextSub } from './jellyfin/tracks';
+import { subtitleProfiles } from './jellyfin/profile';
+import { settings } from './settings';
+
+export function boot(): void {
+  bootApp(samsung);
+}
+
+export function key(ev: { keyCode: number }): void {
+  keyEvent(ev);
+}
+
+/** for remote eval: JellyCast.app.stack, JellyCast.cmd({cmd: 'mode', text: 'segments'}) ... */
+/** subtitle engine for tests / remote debugging */
+export const subs = { load: loadSubs, cueIndex: cueIndex, cueLines: cueLines, focus: subsFocus, applyMethod: applySubMethod, isText: isTextSub, profiles: subtitleProfiles, settings: settings };
+
+export { app, config, streamEnv, debugCommand as cmd, mirrorChunk as mirror };

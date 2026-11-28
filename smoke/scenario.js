@@ -1,0 +1,417 @@
+// Boot + drive the real bundle on SpiderMonkey 1.6 (ES3 only!).
+var __fail = 0;
+function check(cond, what) { if (!cond) { __fail++; print('FAIL ' + what); } else print('ok   ' + what); }
+function top() { var s = JellyCast.app.stack; return s.length ? s[s.length - 1].screen.name : '-'; }
+function key(code) { JellyCast.key({ keyCode: code }); __drain(); }
+function called(prefix) { for (var i = __calls.length - 1; i >= 0; i--) if (__calls[i].indexOf(prefix) === 0) return __calls[i]; return ''; }
+
+__route(/\/tv\/poll/, '[{"id":1,"cmd":"eval","code":"1+1"}]');
+__route(/\/tv\/event/, 'ok');
+__route(/System\/Info\/Public/, '{"ServerName":"Jelly","Version":"13.0.0"}');
+__route(/QuickConnect\/Enabled/, 'true');
+__route(/QuickConnect\/Initiate/, '{"Authenticated":false,"Secret":"s3cr3t","Code":"123456"}');
+__route(/QuickConnect\/Connect/, '{"Authenticated":true,"Secret":"s3cr3t","Code":"123456"}');
+__route(/AuthenticateWithQuickConnect/, '{"AccessToken":"tok123","User":{"Id":"u1","Name":"Tester"}}');
+__route(/UserItems\/Resume/, '{"Items":[{"Id":"e1","Name":"Odcinek 1","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","IndexNumber":1,"ParentIndexNumber":1,"RunTimeTicks":24000000000,"ImageTags":{"Primary":"t"},"ParentBackdropItemId":"s1","ParentBackdropImageTags":["bt"],"UserData":{"PlaybackPositionTicks":6000000000,"PlayedPercentage":25}}],"TotalRecordCount":1}');
+__route(/UserViews/, '{"Items":[{"Id":"v1","Name":"Filmy","Type":"CollectionFolder","CollectionType":"movies","ImageTags":{"Primary":"p"}},{"Id":"v2","Name":"Seriale","Type":"CollectionFolder","CollectionType":"tvshows"}],"TotalRecordCount":2}');
+__route(/Items\/Latest/, '[{"Id":"m1","Name":"Film","Type":"Movie","ProductionYear":2024,"RunTimeTicks":72000000000,"ImageTags":{"Primary":"p"}},{"Id":"m2","Name":"Film 2","Type":"Movie"}]');
+__route(/POST .*\/Items\/m1\/PlaybackInfo/, '{"PlaySessionId":"ps1","MediaSources":[{"Id":"m1","Container":"mkv","SupportsDirectPlay":false,"SupportsTranscoding":true,"DefaultAudioStreamIndex":2,"TranscodingUrl":"/videos/m1/stream.ts?MediaSourceId=m1&PlaySessionId=ps1&ApiKey=tok123&AudioStreamIndex=2",' +
+  '"MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol","DisplayTitle":"Polski AAC"},{"Index":2,"Type":"Audio","Language":"eng","DisplayTitle":"English AC3"},' +
+  '{"Index":3,"Type":"Subtitle","Codec":"subrip","Language":"pol","IsTextSubtitleStream":true,"DisplayTitle":"Polski SRT"},{"Index":4,"Type":"Subtitle","Codec":"PGSSUB","Language":"eng","IsTextSubtitleStream":false,"DisplayTitle":"English PGS"}]}]}');
+__route(/GET .*\/Users\/u1$/, '{"Configuration":{"AudioLanguagePreference":"pol","SubtitleLanguagePreference":"pol","SubtitleMode":"Always"}}');
+__route(/Subtitles\/3\/0\/Stream\.vtt/, 'WEBVTT\n\n00:05:20.000 --> 00:06:00.000\nPierwsza linia\n<i>druga</i>\n\n00:06:10.000 --> 00:06:12.000\nInny napis\n');
+__route(/GET .*\/Items\/m1\?/, '{"Id":"m1","Name":"Film","Type":"Movie","ProductionYear":2024,"RunTimeTicks":72000000000,"Overview":"Opis","Genres":["Dramat"],"ImageTags":{"Primary":"p"},"BackdropImageTags":["b"],"UserData":{"PlaybackPositionTicks":3300000000},"Trickplay":{"m1":{"320":{"Width":320,"Height":146,"TileWidth":10,"TileHeight":10,"ThumbnailCount":597,"Interval":10000}}}}');
+// 10 x 60 s segments, relative URIs like Jellyfin's main.m3u8
+var __pl = '#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:61\n#EXT-X-MEDIA-SEQUENCE:0\n';
+for (var __i = 0; __i < 10; __i++) __pl += '#EXTINF:60.000000, nodesc\nhls1/main/' + __i + '.ts?MediaSourceId=m1&ApiKey=tok123&runtimeTicks=' + (__i * 600000000) + '\n';
+__pl += '#EXT-X-ENDLIST\n';
+__route(/GET .*\/videos\/m1\/main\.m3u8\?/, __pl);
+__route(/GET .*\/Items\?.*searchTerm=film/, '{"Items":[{"Id":"m1","Name":"Film","Type":"Movie","ProductionYear":2024,"ImageTags":{"Primary":"p"}},{"Id":"e9","Name":"Filmowy odcinek","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","SeriesPrimaryImageTag":"sp","IndexNumber":2,"ParentIndexNumber":1}],"TotalRecordCount":2}');
+__route(/GET .*\/Items\?.*searchTerm=/, '{"Items":[],"TotalRecordCount":0}');
+__route(/GET .*\/Items\?/, '{"Items":[{"Id":"m1","Name":"Film","Type":"Movie","ImageTags":{"Primary":"p"}},{"Id":"m2","Name":"Film 2","Type":"Movie"}],"TotalRecordCount":2}');
+__route(/Sessions\/Playing/, '');
+__route(/\/JellyCast\/Info/, '{"Name":"JellyCast","Version":"0.1.2.0","Features":["trickplay-thumb"]}');
+__route(/ActiveEncodings/, '');
+
+var __crumbs = []; var Loader = { crumb: function (t) { __crumbs.push(t); } };
+/** run only the timers due within `limit` ms (the stub queue has no clock): short UI ticks without the 5 s idle cancel */
+function __drainTo(limit) { for (var n = 0; n < 2000; n++) { __timers.sort(function (a, b) { return a.ms - b.ms || a.seq - b.seq; }); if (!__timers.length || __timers[0].ms > limit) return; __timers.shift().fn(); } }
+function thumbSrcs() { var o = []; for (var i = 0; i < 12; i++) { var e = __els['p-th' + i]; if (e && e._src) o.push(e._src.replace(/^.*Trickplay\/m1\/320\//, '').replace(/\.jpg\?.*$/, '') + (e.style.visibility === 'visible' ? '*' : '')); } return o.join(' '); }
+function ivCalled(prefix) { for (var i = __ivCalls.length - 1; i >= 0; i--) if (__ivCalls[i].indexOf(prefix) === 0) return __ivCalls[i]; return ''; }
+
+JellyCast.boot();
+__drain();
+check(JellyCast.config.version === '0.5.22' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.22 defaults: ImageViewer on, native-call safety delays');
+// the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
+JellyCast.config.jumpSafeMs = 0;
+JellyCast.config.restartSafeMs = 0;
+check(JellyCast.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugin detected -> auto: plugin');
+check(JellyCast.cmd({ cmd: 'mode', text: 'segments' }) === 'segments', 'force segments mode for the next checks');
+check(called('ready') === 'ready', 'sendReadyEvent');
+check(__calls.join(',').indexOf('unregist 7,unregist 11,unregist 27,banner 1') >= 0, 'VOL+/VOL-/MUTE given back to the TV + volume banner on');
+var __before = __calls.length; JellyCast.key({ keyCode: 7 }); JellyCast.key({ keyCode: 27 });
+check(__calls.length === __before, 'volume keys not handled / not blocked by the app');
+check(top() === 'home', 'quick connect login -> home (screen=' + top() + ')');
+check(__files['JellyCast/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
+check(__http.join('\n').indexOf('/UserViews?userId=u1') >= 0, 'views requested with userId');
+var rowHtml = __html('h-rows');
+function srcs() { var o = []; for (var k in __els) if (__els[k]._src && k.indexOf('si') === 0) o.push(__els[k]._src); return o.join(' | '); }
+check(srcs().indexOf('fillWidth=208&fillHeight=117') >= 0 && rowHtml.indexOf('img/m-t.png') >= 0, 'home row: resume card image (queued load) at its drawn size + corner mask: ' + srcs().substring(0, 160));
+check(rowHtml.indexOf('Kontynuuj odtwarzanie') >= 0, 'home row title (jellyfin-web pl: HeaderContinueWatching)');
+check(rowHtml.indexOf('canvas') < 0 && !__els['cv-bg'], 'no canvas anywhere');
+check(__html('h-hero').indexOf('Serial') >= 0, 'hero shows the focused item after the rest: ' + __html('h-hero').substring(0, 120));
+check(ivCalled('InitPlayer').indexOf('/Items/s1/Images/Backdrop/0?fillWidth=960&fillHeight=540') > 0 && ivCalled('ShowImage') === 'ShowImage', 'ImageViewer backdrop requested at 960x540: ' + ivCalled('InitPlayer'));
+check(__crumbs.join(',').indexOf('screen home | dom ') >= 0 && __crumbs.join(',').indexOf('iv InitPlayer') >= 0, 'loader breadcrumbs: screen change + native calls: ' + __crumbs.slice(-4).join(','));
+check(ivCalled('InitPlayer').indexOf('&x=.jpg') > 0, 'ImageViewer url ends in .jpg (decoder by extension)');
+check(__vis('base') === 'hidden' && __vis('ov') === 'visible', 'hero screen over the hardware backdrop: page transparent + overlay PNG');
+// a second backdrop while the first is not done waits for the done event / its timeout (strictly
+// serialized; the stub timers run without real time, so the timeout path is taken here)
+key(29461);
+var __inits = 0; for (var q = 0; q < __ivCalls.length; q++) if (__ivCalls[q].indexOf('InitPlayer') === 0) __inits++;
+check(__inits === 2 && __http.join('\n').indexOf('msg=no%20done%20event%20after') >= 0, 'second backdrop only after the first one finished (timeout path)');
+check(__els['pluginImageViewer'].OnBufferingComplete === 'JCIV.OnBufferingComplete' && __els['pluginImageViewer'].OnRenderError === 'JCIV.OnRenderError', 'ImageViewer events wired by name');
+JCIV.OnBufferingComplete(); JCIV.OnBufferingComplete(); __drain();
+key(29460);
+
+// down twice -> latest row, enter -> details
+key(29461); key(29461);
+key(29443);
+check(top() === 'details', 'enter on latest -> details (screen=' + top() + ')');
+var __ivj = __ivCalls.join(',');
+var __iS1 = __ivj.lastIndexOf('/Items/s1/'), __iM1 = __ivj.lastIndexOf('/Items/m1/');
+check(__iS1 >= 0 && __iM1 > __iS1 && __ivj.substring(__iS1, __iM1).indexOf('ClearScreen') >= 0,
+  'hero item changed: the previous image (s1) is cleared before the next one (m1) is loaded: ' + __ivj.substring(__iS1, __iM1 + 20).replace(/http[^,]*Items/g, '').substring(0, 160));
+function countHttp(re) { var n = 0; for (var i = 0; i < __http.length; i++) if (re.test(__http[i])) n++; return n; }
+check(__http.join('\n').indexOf('type=prefetch&msg=prefetch%20item%20Film%20(m1)') >= 0 && __http.join('\n').indexOf('msg=details%20from%20cache') >= 0 && countHttp(/GET .*\/Items\/m1\?/) === 1,
+  'focus rest prefetched the item: details rendered from cache, one /Items/m1 request: ' + countHttp(/GET .*\/Items\/m1\?/));
+check(__html('d-btns').indexOf('Wzn\u00f3w odtwarzanie od 5:30') >= 0 && __html('d-btns').indexOf('btnf') >= 0, 'resume button shown + focused: ' + __html('d-btns').substring(0, 200));
+check(__html('d-hero').indexOf('Film') >= 0 && __html('d-hero').indexOf('Dramat') >= 0, 'details hero: title + genres');
+
+// enter on "Wznów od 5:30" -> player
+__ivCalls = [];
+__calls = [];
+key(29443);
+check(top() === 'player', 'player screen');
+check(__ivCalls.join(',').indexOf('Stop,ClearScreen') >= 0 || __ivCalls.length === 0, 'ImageViewer stopped + cleared before video: ' + __ivCalls.join(','));
+check(called('saver off') === 'saver off', 'screensaver off while playing');
+check(__vis('base') === 'hidden' && __vis('ov') === 'hidden', 'video mode: page fully transparent');
+var play = called('ResumePlay ');
+check(__http.join('\n').indexOf('/videos/m1/main.m3u8?MediaSourceId=m1') >= 0 && __http.join('\n').indexOf('SegmentLength=30') >= 0, 'segments mode: main.m3u8 fetched from the server (no bridge)');
+check(play === 'ResumePlay 30 http://192.168.20.109:8096/videos/m1/hls1/main/5.ts?MediaSourceId=m1&ApiKey=tok123&runtimeTicks=3000000000', 'resume 330 s -> segment 5 @30 s: ' + play);
+check(__http.join('\n').indexOf('main.m3u8?MediaSourceId=m1&PlaySessionId=ps1&ApiKey=tok123&AudioStreamIndex=1') >= 0, 'preferred audio (pol, index 1) put into the stream URL');
+check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') < 0, 'text subtitles NOT fetched before playback runs (their parse must not delay Play)');
+JCPlayer.OnBufferingComplete();
+JCPlayer.OnCurrentPlayTime(35000);
+__drain();
+check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') >= 0 && __http.join('\n').indexOf('cues%20parsed%20in') >= 0, 'preferred text subtitles (pol) fetched as VTT after the start + parsed in slices');
+function desc() { return JellyCast.app.stack[JellyCast.app.stack.length - 1].screen.describe(); }
+check(desc().indexOf('playing 335/600') === 0, 'global position = segment start + player time: ' + desc());
+__drain();
+check(__html('p-subt').indexOf('<span>Pierwsza linia</span><br><span><i>druga</i></span>') >= 0, 'subtitle cue as DOM (italics kept): ' + __html('p-subt'));
+JellyCast.key({ keyCode: 31 }); // INFO shows the OSD
+check(__html('p-time') === '5:35' && __vis('p-osd') === 'visible', 'OSD time label: ' + __html('p-time'));
+__drain();
+JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 29461 });
+check(__els['pb0'] && __els['pb0'].className === 'obf', 'player: DOWN with the OSD up focuses the OSD buttons ("Audio i napisy")');
+JellyCast.key({ keyCode: 29443 }); __drain();
+check(__vis('tm') === 'visible' && __html('tm-rows').indexOf('English PGS (Transkodowanie)') >= 0, 'green key opens audio/subtitle menu: ' + __html('tm-rows').substring(0, 120));
+// down x4 -> English PGS (rows: hdr, pol, eng, hdr, off, pol srt, eng pgs), Enter -> restart with burn-in
+key(29461); key(29461); key(29461); key(29461);
+__calls = [];
+key(29443);
+check(__vis('tm') === 'hidden', 'menu closed after choice');
+check(__http.join('\n').indexOf('SubtitleStreamIndex=4&SubtitleMethod=Encode') >= 0, 'image subtitles -> burn-in restart (SubtitleStreamIndex=4, Encode)');
+check(__html('p-subt').indexOf('Pierwsza') < 0, 'app subtitles cleared for burned-in track');
+// playback info panel (arrows only: OSD -> DOWN -> RIGHT "Informacje" -> OK)
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
+JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 5 });
+check(__els['pb1'].className === 'obf' && __els['pb0'].className === 'ob', 'OSD buttons use the solid backing (ob/obf), "Informacje" focused');
+JellyCast.key({ keyCode: 29443 });
+check(__vis('pinfo') === 'visible' && __html('pi-k0') === 'Method' && __html('pi-v0').indexOf('Transcode') === 0 && __html('pi-v1').indexOf('segments') >= 0,
+  'playback info panel: ' + __html('pi-v0') + ' / ' + __html('pi-v1'));
+check(__http.join('\n').indexOf('type=play%20info&msg=Method') >= 0, "'play info' summary logged once per playback start");
+JellyCast.key({ keyCode: 88 });
+check(__vis('pinfo') === 'hidden' && top() === 'player', 'RETURN closes the panel, still playing');
+__drain();
+
+// end of segment -> next segment after a short timeout (Stop + Play)
+__calls = [];
+JCPlayer.OnRenderingComplete();
+__drain();
+check(called('Play ').indexOf('hls1/main/6.ts') > 0 && called('Stop') === 'Stop', 'next segment played: ' + called('Play '));
+JCPlayer.OnCurrentPlayTime(2000);
+check(desc().indexOf('playing 362') === 0, 'position in segment 6: ' + desc());
+
+// seek PREVIEW: right x2 moves the target only (video keeps playing), trickplay thumb after a rest,
+// 5 s idle cancels without seeking
+__calls = [];
+var __t0 = __html('p-time');
+JellyCast.key({ keyCode: 5 });
+check(__html('p-bubt') === '6:12' && __vis('p-bub') === 'visible', 'seek preview opens at once: marker + time 6:12: ' + __html('p-bubt'));
+JellyCast.key({ keyCode: 5 }); var __t0 = __html('p-time');
+JellyCast.key({ keyCode: 5 });
+check(__html('p-bubt') === '6:12', 'key repeats coalesced: no render inside the key handler');
+__drainTo(0);
+check(__html('p-bubt') === '6:32' && __html('p-time') === __t0, 'one coalesced render in the next tick: 6:32; time label untouched: ' + __html('p-bubt') + ' ' + __html('p-time'));
+check(__calls.join(',').indexOf('Play') < 0 && __calls.join(',').indexOf('Stop') < 0 && __calls.join(',').indexOf('Jump') < 0, 'preview does not seek / stop: ' + __calls.join(','));
+__drainTo(1000);
+var ts = thumbSrcs();
+check(ts.indexOf('36') >= 0 && ts.indexOf('37') >= 0 && ts.indexOf('39*') >= 0 && ts.indexOf('42') >= 0 && ts.indexOf('45') >= 0, 'thumbs: start area prefetched (36, 37; max 2 loads), target 39 shown, next targets 42/45 prefetched with the accelerated step (30 s): ' + ts);
+check(__els['p-th0']._src.indexOf('/JellyCast/Trickplay/m1/320/36.jpg?MediaSourceId=m1&w=320&h=146&tx=10&ty=10&ApiKey=tok123') > 0, 'thumb url: ' + __els['p-th0']._src);
+JellyCast.key({ keyCode: 5 }); __drainTo(0); __drainTo(0);
+check(thumbSrcs().indexOf('42*') >= 0 && __vis('p-thumb') === 'visible', 'cached (prefetched) thumb shown at once, no rest: ' + thumbSrcs());
+__drain();
+check(called('ResumePlay ') === '' && __vis('p-bub') === 'hidden' && __vis('p-thumb') === 'hidden', 'idle preview auto-cancelled, no seek');
+// RETURN cancels the preview (stays in the player)
+JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 88 });
+check(top() === 'player' && __vis('p-bub') === 'hidden' && called('ResumePlay ') === '', 'RETURN cancels the preview, still playing');
+// OK commits ONE seek: right x2 (+20 s) -> same segment at offset 22 s
+JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+__drain();
+var __n = 0; for (var q = 0; q < __calls.length; q++) if (__calls[q].indexOf('ResumePlay') === 0) __n++;
+check(__n === 1, 'OK commits exactly one seek');
+var p2 = called('ResumePlay ');
+check(p2.indexOf('ResumePlay 22 ') === 0 && p2.indexOf('hls1/main/6.ts') > 0, 'seek +20 s -> segment 6 @22 s: ' + p2);
+
+// ff (+60 s) -> segment 7
+__calls = [];
+JCPlayer.OnCurrentPlayTime(22000);
+JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 29443 }); __drain();
+check(called('ResumePlay ').indexOf('ResumePlay 22 ') === 0 && called('ResumePlay ').indexOf('main/7.ts') > 0, 'ff +60 s -> segment 7: ' + called('ResumePlay '));
+
+// pause / resume
+JCPlayer.OnCurrentPlayTime(1000);
+key(74);
+check(called('Pause') === 'Pause' && __els['p-icon']._attr.src === 'img/i-pause-28l.png', 'pause (icon swapped)');
+key(74);
+check(called('Resume') === 'Resume', 'resume');
+
+// RETURN -> stop + back to details, stopped reported
+__http = [];
+key(88);
+check(called('Stop') === 'Stop', 'player stopped');
+check(called('saver on') === 'saver on', 'screensaver back on');
+check(top() === 'details', 'back to details (screen=' + top() + ')');
+check(__http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0, 'stopped reported');
+check(__http.join('\n').indexOf('ActiveEncodings') >= 0, 'transcode killed');
+check(called('block') === 'block', 'RETURN blocked (widget stays open)');
+
+// back to home, open library
+key(88);
+check(top() === 'home', 'back to home');
+key(29460);
+key(29443);
+check(top() === 'library', 'library (screen=' + top() + ')');
+check(__html('lb-grid').indexOf('Film 2') >= 0 && srcs().indexOf('fillWidth=120&fillHeight=180') >= 0, 'library grid page: ' + __html('lb-grid').substring(0, 120));
+check(__vis('base') === 'visible' && __vis('ov') === 'hidden', 'library: solid page (no hero backdrop)');
+
+// ---- search: native IME path (ime2.js loaded on demand, IMEShell) ----
+check(JellyCast.config.useIme === false, 'native IME off by default (ime2.js load reset the TV)');
+JellyCast.config.useIme = true; // the path itself stays tested
+key(29460);
+check(__els['lbb0'].className === 'hbf', 'library: UP from the first row focuses the "Szukaj" button');
+key(29443);
+check(top() === 'search', 'arrows only: "Szukaj" button -> search');
+__drain();
+check(__ime && __ime.id === 'jcime-t' && __ime.enter && __els['jcime-t'].style.visibility === 'visible', 'native IME started on the search field');
+__ime.enter('film');
+__drain();
+check(__http.join('\n').indexOf('searchTerm=film&IncludeItemTypes=Movie%2CSeries%2CEpisode&Recursive=true') >= 0, 'search request: ' + __http[__http.length - 1]);
+check(__html('sr-grid').indexOf('Filmowy odcinek') < 0 && __html('sr-grid').indexOf('Serial') >= 0 && srcs().indexOf('/Items/s1/Images/Primary?fillWidth=100&fillHeight=150') >= 0, 'search results grid (episode -> series poster 100x150): ' + __html('sr-grid').substring(0, 160));
+check(desc().indexOf('area=results results=2') >= 0, 'focus moves to the results: ' + desc());
+key(29443);
+check(top() === 'details', 'search result -> details');
+key(88);
+check(top() === 'search', 'back to search keeps the results: ' + desc());
+// ---- on-screen keyboard fallback (no native IME) ----
+JellyCast.config.useIme = false;
+key(29460);
+key(29443);
+check(__vis('osk') === 'visible', 'on-screen keyboard when the IME is off');
+key(29443); // "a"
+key(29461); key(29461); key(29461); key(29461); // special keys row
+key(5); key(5); key(5); key(5); // "Gotowe"
+key(29443);
+__drain();
+check(__vis('osk') === 'hidden' && __http.join('\n').indexOf('searchTerm=filma') >= 0, 'OSK text appended + search: ' + __http[__http.length - 1]);
+JellyCast.config.useIme = true;
+key(88);
+key(88);
+check(top() === 'home', 'back home');
+
+// ---- info / settings overlay ----
+key(29460); key(29460); key(29460);
+check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: UP from the first row focuses the header bar (Szukaj)');
+key(5); key(5);
+check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
+key(29443);
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.22') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+key(29461); key(29443);
+check(__html('info').indexOf('Napisy: auto') >= 0 || (__els['inf1'] && __els['inf1'].firstChild && __els['inf1'].firstChild.innerHTML.indexOf('Napisy: auto') >= 0) || __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0,
+  'settings: "Napisy" cycles text -> auto (persisted)');
+key(29443); key(29443);
+check(__files['JellyCast/settings.json'].indexOf('subMethod\\":\\"text') >= 0, 'settings: back to "tekst w aplikacji" after burn');
+key(88);
+check(__vis('info') === 'hidden', 'RETURN closes it');
+key(29461);
+check(__els['hb2'].className === 'hb', 'DOWN leaves the header bar');
+
+// ---- plugin mode: native HLS via /JellyCast/Hls ----
+check(JellyCast.cmd({ cmd: 'mode', text: 'auto' }) === 'auto: plugin', 'back to auto -> plugin');
+key(29461); key(29461); key(29443);
+check(top() === 'details', 'details again');
+__calls = [];
+key(29443);
+var pp = called('ResumePlay ');
+check(pp.indexOf('http://192.168.20.109:8096/JellyCast/Hls/m1/main.m3u8?MediaSourceId=m1') === 15 && pp.indexOf('ResumePlay 330 ') === 0 && pp.indexOf('|COMPONENT=HLS') > 0 &&
+  pp.indexOf('AudioCodec=aac&') > 0 && pp.indexOf('SegmentLength=6') > 0 && pp.indexOf('StartTimeTicks') < 0 && pp.indexOf('ApiKey=tok123') > 0,
+  'plugin url (native HLS, aac, 6 s segments, no StartTimeTicks -> ResumePlay 330, ApiKey): ' + pp);
+JCPlayer.OnBufferingComplete();
+JCPlayer.OnCurrentPlayTime(332000);
+check(desc().indexOf('playing 332') === 0, 'plugin: absolute player time after ResumePlay: ' + desc());
+__calls = [];
+JellyCast.key({ keyCode: 5 }); key(29443);
+check(called('JumpForward') === 'JumpForward 10', 'plugin: seek +10 -> native JumpForward');
+JCPlayer.OnCurrentPlayTime(342000);
+__calls = [];
+JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 72 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+check(called('JumpForward') === 'JumpForward 240' && __html('p-state').indexOf('9:42') >= 0, 'plugin: ff x3 accelerates 60+60+120 -> one native JumpForward 240, status "Przewijanie do 9:42": ' + __html('p-state'));
+__drain();
+check(called('ResumePlay ').indexOf('ResumePlay 582 ') === 0 && called('ResumePlay ').indexOf('StartTimeTicks') < 0, 'forward jump had no effect after 3 s -> restart at 582 s via ResumePlay: ' + called('ResumePlay '));
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(583000); __drain();
+check(__http.join('\n').indexOf('first%20frame%20at%20the%20new%20position') >= 0 && __html('p-state') === '', 'time from OK to the first frame at the target logged, status cleared');
+// backward: never a native JumpBackward -> stop first + immediate restart at the target
+__calls = [];
+JellyCast.key({ keyCode: 4 }); JellyCast.key({ keyCode: 29443 });
+var __busy = __html('p-busyt');
+__drain();
+check(called('JumpBackward') === '' && __calls.join(',').indexOf('Stop') >= 0 && called('ResumePlay ').indexOf('ResumePlay 573 ') === 0 && __busy.indexOf('9:33') >= 0,
+  'backward: Stop + immediate restart at 573 s, busy "Przewijanie do 9:33…": ' + __calls.join(',').substring(0, 60) + ' / ' + __busy + ' / ' + called('ResumePlay ').substring(0, 20));
+
+// plugin feature 'start-sec': resume = trimmed playlist (JcStartSec) + plain Play, offset from the tag
+__routes.unshift([/JellyCast\/Hls\/m1\/main\.m3u8\?.*JcStartSec=330.*JcInfo=1/, '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:54\n#EXT-X-JELLYCAST-START:326.5\n#EXTINF:6.0,\nhls1/main/54.ts\n']);
+JellyCast.streamEnv.pluginStart = true;
+key(88);
+check(top() === 'details', 'back to details for the start-sec resume');
+__calls = []; __http = [];
+key(29443);
+var ps = called('Play ');
+check(ps.indexOf('JcStartSec=330') > 0 && ps.indexOf('JcInfo') < 0 && ps.indexOf('|COMPONENT=HLS') > 0 && called('ResumePlay ') === '',
+  'start-sec: Play (not ResumePlay) of the trimmed playlist with JcStartSec=330, no JcInfo: ' + ps);
+check(__http.join('\n').indexOf('JcStartSec=330') > 0 && __http.join('\n').indexOf('&JcInfo=1') > 0, 'start-sec: tag fetched with JcInfo=1');
+var __hj = __http.join('\n');
+check(__hj.indexOf('GET http://192.168.20.109:8096/JellyCast/Hls/m1/hls1/main/54.ts') > 0 && __hj.indexOf('msg=warmup%3A%20playlist') > 0 && __hj.indexOf('msg=Play()%20returned%20in') > 0 &&
+  __hj.indexOf('hls1/main/54.ts') < __hj.indexOf('msg=Play()%20returned'),
+  'warm-up: first segment of the trimmed playlist requested (headers only) BEFORE the blocking Play()');
+JCPlayer.OnBufferingComplete();
+JCPlayer.OnCurrentPlayTime(2000);
+check(desc().indexOf('playing 329') === 0, 'start-sec: position = tag offset 326.5 + player time 2 s (rounded): ' + desc());
+// native-call safety delays ON (TV reset: JumpForward while the player was still initialising):
+// an OK right after Play() must neither jump natively nor Stop() at once
+JellyCast.config.jumpSafeMs = 5000; JellyCast.config.restartSafeMs = 3000;
+__calls = []; __http = [];
+JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+var __h = __http.join('\n');
+check(called('JumpForward') === '' && __calls.join(',').indexOf('Stop') < 0 && __h.indexOf('restart%20in%20') >= 0,
+  "safety: OK right after Play() -> no JumpForward, no immediate Stop, logs unsafe + restart in: " + __calls.join(",") + " / " + desc() + " / " + __h.replace(/[^\n]*tv\/event[^\n]*type=(perf|hb)[^\n]*\n?/g, "").substring(0, 600));
+__drain();
+check(__calls.join(',').indexOf('Stop') >= 0 && /JcStartSec=33[89]/.test(__calls.join(',')), 'safety: deferred restart runs after the delay (Stop + new stream at the target): ' + __calls.join(',').substring(0, 200));
+// a native jump that is not broken but comes too early after Play(): logged as "unsafe" -> restart
+JellyCast.config.jumpSafeMs = 5000; JellyCast.config.restartSafeMs = 0;
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); JCPlayer.OnCurrentPlayTime(3000);
+__calls = []; __http = [];
+JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+check(called('JumpForward') === '' && (__http.join('\n').indexOf('unsafe') >= 0 || __http.join('\n').indexOf('jump%20broken') >= 0), 'safety: no native jump within jumpSafeMs of Play()');
+__drain();
+JellyCast.config.jumpSafeMs = 0; JellyCast.config.restartSafeMs = 0;
+// warm-up still waiting for the server (segment not transcoded yet): BACK must cancel it
+__routes.unshift([/hls1\/main\/54\.ts/, '__HANG__']);
+key(88);
+__calls = []; __http = [];
+JellyCast.key({ keyCode: 29443 }); __drainTo(5000);
+check(top() === 'player' && called('Play ') === '' && called('ResumePlay ') === '' && __html('p-busyt').indexOf(' (0 s)') > 0,
+  'warm-up pending: no Play() yet, status "Serwer przygotowuje strumień… (N s)": ' + __html('p-busyt'));
+JellyCast.key({ keyCode: 88 }); __drainTo(5000);
+__hj = __http.join('\n');
+check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://192.168.20.109:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('ActiveEncodings') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
+  'BACK during the warm-up: segment request aborted, transcode stopped, back to details, Play() never called');
+__routes.shift();
+__drain();
+// start at 0 with the plugin (0.1.4): warm-up asks only main.m3u8?..&JcInfo=1 (~200 B: tag + first
+// short segment URL), never the full playlist; Play() gets the plain playlist URL afterwards
+__routes.unshift([/JellyCast\/Hls\/m1\/main\.m3u8\?.*JcInfo=1/, '#EXTM3U\n#EXT-X-JELLYCAST-START:0\nseg/main/0.ts?ApiKey=tok123&q=K1\n']);
+check(top() === 'details', 'details for the start-0 check');
+__calls = []; __http = [];
+key(5); key(29443);
+__hj = __http.join('\n');
+var p0 = called('Play ');
+check(p0.indexOf('/JellyCast/Hls/m1/main.m3u8?') > 0 && p0.indexOf('JcInfo') < 0 && p0.indexOf('JcStartSec') < 0 && __hj.indexOf('main.m3u8?') > 0 && __hj.indexOf('&JcInfo=1') > 0 &&
+  __hj.indexOf('GET http://192.168.20.109:8096/JellyCast/Hls/m1/seg/main/0.ts?ApiKey=tok123&q=K1') >= 0 && __hj.indexOf('seg/main/0.ts') < __hj.indexOf('msg=Play()%20returned'),
+  'plugin start 0: warm-up via JcInfo=1 + short first segment URL before Play(): ' + p0.substring(0, 80));
+key(88);
+__routes.shift();
+JellyCast.streamEnv.pluginStart = false;
+__routes.shift();
+
+// render error 2 on a server-transcoded stream -> clear message (known VAAPI SPS limitation)
+JellyCast.cmd({ cmd: 'mode', text: 'segments' });
+key(88); key(29461); key(29461); key(29443); key(29443);
+check(top() === 'player', 'player again');
+JCPlayer.OnRenderError(2);
+__drain();
+check(top() === 'details' && __html('toast-msg').indexOf('(VAAPI)') > 0 , 'render error 2 on a re-encoded stream -> clear message: ' + __html('toast-msg'));
+
+// ImageViewer: 2 consecutive failures -> off for the session (plain page)
+JCIV.OnRenderError(1); __drain();
+check(JellyCast.cmd({ cmd: 'hb' }) === 'ok' && __http.join('\n').indexOf('will%20retry') >= 0, 'first ImageViewer failure: retry later');
+
+check(JellyCast.cmd({ cmd: 'bench' }).indexOf('bench started') === 0, 'bench command starts');
+__drain();
+check(JellyCast.cmd({ cmd: 'benchres' }).indexOf('focus ring move') >= 0, 'bench results collected: ' + JellyCast.cmd({ cmd: 'benchres' }).substring(0, 120));
+check(JellyCast.cmd({ cmd: 'flags', text: 'ivMinGapMs=1200' }).indexOf('ivMinGapMs=1200') >= 0 && __files['JellyCast/settings.json'].indexOf('ivMinGapMs') >= 0, 'flags command sets + persists');
+check(JellyCast.mirror(0).indexOf('<!--screen:') === 0, 'mirror snapshot (DOM)');
+
+// ---- subtitles: 1800 cues (90 min), playback resumes at 51 min -> the cues there come FIRST ----
+function __two(n) { return (n < 10 ? '0' : '') + n; }
+function __vt(ms) { var s = Math.floor(ms / 1000); return __two(Math.floor(s / 3600)) + ':' + __two(Math.floor(s / 60) % 60) + ':' + __two(s % 60) + '.' + ('00' + ms % 1000).slice(-3); }
+var __vtt = ['WEBVTT', ''];
+for (var c = 0; c < 1800; c++) { __vtt.push(String(c + 1)); __vtt.push(__vt(c * 3000) + ' --> ' + __vt(c * 3000 + 2500)); __vtt.push('Linia numer ' + c + ' <i>kursywa</i>'); __vtt.push('druga linia ' + c); __vtt.push(''); }
+__route(/big\.vtt/, __vtt.join('\n'));
+__http = [];
+JellyCast.subs.load('http://192.168.20.109:8096/big.vtt', 3060);
+__drainTo(1); // download + the first slice only
+var __ci = JellyCast.subs.cueIndex(3061);
+check(__ci >= 0 && JellyCast.subs.cueLines(__ci)[0] === 'Linia numer 1020 kursywa' && JellyCast.subs.cueIndex(30) < 0,
+  'subs position-first: the cue at 51:01 is ready after the first slice, the beginning is not parsed yet: ' + (__ci >= 0 ? JellyCast.subs.cueLines(__ci)[0] : 'none'));
+__drain();
+var __c0 = JellyCast.subs.cueIndex(31);
+check(__c0 >= 0 && JellyCast.subs.cueLines(__c0)[0] === 'Linia numer 10 kursywa' && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(5398))[0] === 'Linia numer 1799 kursywa' && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(3061))[0] === 'Linia numer 1020 kursywa',
+  'subs: then everything parsed, in order (cue 10 at 0:31, cue 1799 at the end, 51:01 = cue 1020)');
+var __sl = /cues%20parsed%20in%20([0-9]+)%20slices%2C%20max%20slice%20([0-9]+)%20ms/.exec(__http.join('\n'));
+print('     (subs 1800 cues: ' + (__sl ? __sl[1] + ' slices, max slice ' + __sl[2] + ' ms in this engine' : 'no log') + ')');
+check(__http.join('\n').indexOf('first%20cue%20at%20position%20ready') >= 0, "'first cue at position ready' logged");
+// seek into a part that is not parsed: targeted parse first
+JellyCast.subs.load('http://192.168.20.109:8096/big.vtt', 0);
+__drainTo(1);
+JellyCast.subs.focus(4500);
+__drainTo(1);
+check(JellyCast.subs.cueIndex(4501) >= 0 && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(4501))[0] === 'Linia numer 1500 kursywa', 'subs: a seek into the unparsed part parses there first');
+__drain();
+
+// ---- subtitle method setting: text / auto / burn ----
+var __S = JellyCast.subs;
+var __srt = { Index: 3, Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true }, __ass = { Index: 5, Type: 'Subtitle', Codec: 'ass', IsTextSubtitleStream: true }, __pgs = { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', IsTextSubtitleStream: false };
+function __prof(m, f) { var p = __S.profiles(m); for (var i = 0; i < p.length; i++) if (p[i].Format === f) return p[i].Method; return '?'; }
+__S.settings.subMethod = 'text'; __S.applyMethod();
+check(__S.isText(__srt) && __S.isText(__ass) && !__S.isText(__pgs) && __prof('text', 'ass') === 'External' && __prof('text', 'srt') === 'External' && __prof('text', 'pgssub') === 'Encode', 'subtitles "text": srt + ass drawn by the app, image burned; profile ass External');
+__S.settings.subMethod = 'auto'; __S.applyMethod();
+check(__S.isText(__srt) && !__S.isText(__ass) && !__S.isText(__pgs) && __prof('auto', 'ass') === 'Encode' && __prof('auto', 'srt') === 'External', 'subtitles "auto": srt as text, ass/ssa + image burned in; profile consistent');
+__S.settings.subMethod = 'burn'; __S.applyMethod();
+check(!__S.isText(__srt) && !__S.isText(__ass) && !__S.isText(__pgs) && __prof('burn', 'srt') === 'Encode' && __prof('burn', 'ass') === 'Encode', 'subtitles "burn": every track burned in; profile all Encode');
+__S.settings.subMethod = 'text'; __S.applyMethod();
+
+var __full = [];
+for (var q = 0; q < __httpAll.length; q++) if (/GET .*\/JellyCast\/Hls\/.*\.m3u8/.test(__httpAll[q]) && __httpAll[q].indexOf('JcInfo=1') < 0) __full.push(__httpAll[q]);
+check(__full.length === 0, 'JS never fetched a full plugin playlist (only JcInfo=1 answers): ' + __full.join(' ; ').substring(0, 200));
+
+if (__fail) print('FAILED ' + __fail); else print('OK');

@@ -1,0 +1,92 @@
+// UI strings (0.5.20): jellyfin-web's own translations (src/strings/<lang>.json, GPL-2.0), reduced at
+// build time to the keys the app uses (tools/i18n-sync.mjs, i18n/keys.json). English is bundled
+// (i18n-en.ts); the active language is a small dist/i18n/<lang>.js (global SamsungMapleFinI18n) loaded before the first screen. Missing keys fall back to English per key.
+// Debug-only texts (play info panel, logs, flags) stay English and do not go through t().
+import { EN } from './i18n-en';
+import { LANGS } from './i18n-langs';
+
+const I = { dict: null as { [k: string]: string } | null, lang: 'en' };
+
+/** t('resumeAt', '12:34') -> "Resume from 12:34" in the active language */
+export function t(key: string, a0?: string | number, a1?: string | number): string {
+  let s = I.dict && I.dict[key] !== undefined ? I.dict[key] : EN[key];
+  if (s === undefined) return key;
+  if (a0 !== undefined) s = s.replace('{0}', String(a0));
+  if (a1 !== undefined) s = s.replace('{1}', String(a1));
+  return s;
+}
+
+export function uiLang(): string {
+  return I.lang;
+}
+
+/** shipped language for a raw TV / setting value ('pl', 'pl-PL', 'POL', 'en-US' ...) */
+export function pickLang(raw: string): string {
+  const r = String(raw || '').toLowerCase().replace('_', '-');
+  if (!r) return 'en';
+  const three: { [k: string]: string } = { pol: 'pl', eng: 'en', ger: 'de', deu: 'de', fre: 'fr', fra: 'fr', spa: 'es', ita: 'it', rus: 'ru', cze: 'cs', ces: 'cs', hun: 'hu', dut: 'nl', nld: 'nl', swe: 'sv', fin: 'fi', dan: 'da', nor: 'nb', por: 'pt', tur: 'tr', gre: 'el', ell: 'el', ukr: 'uk', slo: 'sk', slk: 'sk', rum: 'ro', ron: 'ro', bul: 'bg-bg', hrv: 'hr', srp: 'sr', slv: 'sl-si', lav: 'lv', est: 'et' };
+  const base = three[r] || r;
+  if (LANGS.indexOf(base) >= 0) return base;
+  const short = base.split('-')[0];
+  if (LANGS.indexOf(short) >= 0) return short;
+  for (let i = 0; i < LANGS.length; i++) if (LANGS[i].split('-')[0] === short) return LANGS[i];
+  return 'en';
+}
+
+/** load dist/i18n/<lang>.js (script tag, async); done() always called (en = bundled) */
+export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => void): void {
+  I.lang = lang;
+  if (lang === 'en' || lang === 'en-us') {
+    I.dict = null;
+    done(true);
+    return;
+  }
+  const w = window as unknown as { SamsungMapleFinI18n?: { [k: string]: string }; JellyCastI18n?: { [k: string]: string } };
+  let finished = false;
+  const finish = function (ok: boolean) {
+    if (finished) return;
+    finished = true;
+    const d = w.SamsungMapleFinI18n || w.JellyCastI18n;
+    if (ok && d) I.dict = d;
+    else I.lang = 'en';
+    done(ok && !!d);
+  };
+  try {
+    const sc = document.createElement('script');
+    sc.type = 'text/javascript';
+    (sc as unknown as { onload: () => void }).onload = function () {
+      finish(true);
+    };
+    (sc as unknown as { onerror: () => void }).onerror = function () {
+      finish(false);
+    };
+    sc.src = baseDir + 'i18n/' + lang + '.js';
+    document.getElementsByTagName('head')[0].appendChild(sc);
+  } catch (e) {
+    finish(false);
+    return;
+  }
+  // Maple's onload is unreliable: poll the global, give up after 2.5 s
+  let n = 0;
+  const poll = function () {
+    if (finished) return;
+    if (w.SamsungMapleFinI18n || w.JellyCastI18n) finish(true);
+    else if (++n > 25) finish(false);
+    else setTimeout(poll, 100);
+  };
+  setTimeout(poll, 100);
+}
+
+/** endonyms for the language setting (data, not translations) */
+export const LANG_NAMES: { [k: string]: string } = {
+  en: 'English', pl: 'Polski', de: 'Deutsch', fr: 'Français', es: 'Español', it: 'Italiano', nl: 'Nederlands', cs: 'Čeština',
+  sk: 'Slovenčina', ru: 'Русский', uk: 'Українська', pt: 'Português',
+  'pt-br': 'Português (Brasil)', sv: 'Svenska', da: 'Dansk', nb: 'Norsk', fi: 'Suomi', hu: 'Magyar', ro: 'Română', tr: 'Türkçe',
+  el: 'Ελληνικά', ja: '日本語', ko: '한국어', 'zh-cn': '中文',
+};
+
+export function langName(code: string): string {
+  return LANG_NAMES[code] || code.toUpperCase();
+}
+
+export { LANGS };

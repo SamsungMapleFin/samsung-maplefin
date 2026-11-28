@@ -1,0 +1,354 @@
+// Generates the UI's PNG assets into public/img (copied to dist/img by Vite).
+// RULE (TV-measured, docs/PERFORMANCE.md): every asset is generated at the exact pixel size it is
+// drawn at - scaled/stretched images cost 1.3-1.7x more to paint on Maple - and overlays of one
+// layout are pre-composited into ONE image instead of stacked layers.
+// The TV (Maple 5.1) has no border-radius / box-shadow / gradients / background-size, so rounded
+// corners, focus glow, fades, pills and icons are pre-rendered images. Dependency-free:
+// signed-distance shapes, 4x4 supersampling, zlib PNG encoder.
+//   node gen-assets.mjs            (run by `npm run build` and `npm run dev`)
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+
+const OUT = 'public/img';
+mkdirSync(OUT, { recursive: true });
+
+// ---- palette (keep in sync with src/ui/app.css) ----
+const BG = [11, 11, 16];
+const SURFACE = blend(BG, [255, 255, 255], 0.06); // rgba(255,255,255,0.06) over BG, pre-blended
+const SURFACE2 = blend(BG, [255, 255, 255], 0.1);
+const SURFACE_ROW = [29, 29, 39]; // focused episode row (dark, white text stays readable)
+const A1 = [0, 164, 220]; // #00a4dc
+const A2 = [170, 92, 195]; // #aa5cc3
+const WHITE = [242, 242, 245];
+const DARK = [11, 11, 16];
+const RED = [232, 72, 85];
+
+function blend(a, b, t) {
+  return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
+}
+
+// ---- PNG encoder ----
+const CRC = new Int32Array(256).map((_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c;
+});
+function crc32(buf) {
+  let c = -1;
+  for (let i = 0; i < buf.length; i++) c = CRC[(c ^ buf[i]) & 255] ^ (c >>> 8);
+  return (c ^ -1) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function png(w, h, rgba) {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 4 + 1)] = 0;
+    rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * Render w x h; shade(x, y) -> [r, g, b, a(0..1)] evaluated at SS x SS sub-samples
+ * (premultiplied average for clean edges).
+ */
+function render(name, w, h, shade, ss = 4) {
+  const buf = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = 0; sy < ss; sy++) {
+        for (let sx = 0; sx < ss; sx++) {
+          const c = shade(x + (sx + 0.5) / ss, y + (sy + 0.5) / ss);
+          r += c[0] * c[3];
+          g += c[1] * c[3];
+          b += c[2] * c[3];
+          a += c[3];
+        }
+      }
+      const i = (y * w + x) * 4;
+      if (a > 0) {
+        buf[i] = Math.round(r / a);
+        buf[i + 1] = Math.round(g / a);
+        buf[i + 2] = Math.round(b / a);
+      }
+      buf[i + 3] = Math.round((a / (ss * ss)) * 255);
+    }
+  }
+  const file = png(w, h, buf);
+  writeFileSync(OUT + '/' + name + '.png', file);
+  total += file.length;
+  count++;
+}
+let total = 0;
+let count = 0;
+
+// ---- SDF helpers ----
+function sdRoundRect(px, py, x, y, w, h, r) {
+  const cx = x + w / 2, cy = y + h / 2;
+  const qx = Math.abs(px - cx) - (w / 2 - r);
+  const qy = Math.abs(py - cy) - (h / 2 - r);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+}
+function sdSegment(px, py, ax, ay, bx, by) {
+  const pax = px - ax, pay = py - ay, bax = bx - ax, bay = by - ay;
+  const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / (bax * bax + bay * bay)));
+  return Math.hypot(pax - bax * h, pay - bay * h);
+}
+function inPoly(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const accentAt = (t) => blend(A1, A2, Math.max(0, Math.min(1, t)));
+
+// ---- rounded image masks: BG-coloured corners over a w x h image ----
+function mask(name, w, h, r, color = BG) {
+  render(name, w, h, (x, y) => (sdRoundRect(x, y, 0, 0, w, h, r) > 0 ? [...color, 1] : [0, 0, 0, 0]));
+}
+
+// ---- focus frame for a focused w x h image: glow margin g, accent ring, BG-coloured corners ----
+function focusFrame(name, w, h, r, g = 10, ring = 3, bg = BG) {
+  const W = w + 2 * g, H = h + 2 * g;
+  render(name, W, H, (x, y) => {
+    const d = sdRoundRect(x, y, g, g, w, h, r); // <0 inside the image
+    const col = accentAt(x / W);
+    if (d < -ring) return [0, 0, 0, 0]; // image shows through
+    if (d <= 0) return [...col, 1]; // ring (inside the image edge)
+    // outside: glow over the page background (opaque)
+    const glow = 0.55 * Math.exp(-d / 4.5);
+    return [...blend(bg, col, glow), 1];
+  });
+}
+
+// ---- pills / panels ----
+function pill(name, w, h, r, fill, alpha = 1, border = null) {
+  render(name, w, h, (x, y) => {
+    const d = sdRoundRect(x, y, 0.5, 0.5, w - 1, h - 1, r);
+    if (d > 0) return [0, 0, 0, 0];
+    if (border && d > -border.width) return [...border.color, border.alpha === undefined ? 1 : border.alpha];
+    return [...fill, alpha];
+  });
+}
+
+/** ring only (transparent inside), BG outside the rounded corners */
+function ring(name, w, h, r, width, gradient = true, outside = BG) {
+  render(name, w, h, (x, y) => {
+    const d = sdRoundRect(x, y, 0.5, 0.5, w - 1, h - 1, r);
+    if (d > 0) {
+      // only the corner areas need masking; edges are covered by the ring
+      return [...outside, 1];
+    }
+    if (d > -width) return [...(gradient ? accentAt(x / w) : WHITE), 1];
+    return [0, 0, 0, 0];
+  });
+}
+
+// ---- gradients (stretched with <img width height>) ----
+const smooth = (t) => t * t * (3 - 2 * t);
+function gradH(name, w, h, color, aFrom, aTo, knee = 1) {
+  render(name, w, h, (x) => {
+    const t = Math.min(1, x / w / knee);
+    return [...color, aFrom + (aTo - aFrom) * smooth(t)];
+  }, 1);
+}
+function gradV(name, w, h, color, aFrom, aTo) {
+  render(name, w, h, (_x, y) => [...color, aFrom + (aTo - aFrom) * smooth(y / h)], 1);
+}
+
+// ---- icons (white "l" and dark "d" variants) ----
+function icon(name, size, shape) {
+  for (const [suffix, col] of [['l', WHITE], ['d', DARK]]) {
+    render('i-' + name + '-' + suffix, size, size, (x, y) => (shape(x / size, y / size) ? [...col, 1] : [0, 0, 0, 0]), 6);
+  }
+}
+const tri = (pts) => (x, y) => inPoly(x, y, pts);
+const SHAPES = {
+  play: tri([[0.28, 0.18], [0.82, 0.5], [0.28, 0.82]]),
+  pause: (x, y) => y > 0.2 && y < 0.8 && ((x > 0.24 && x < 0.42) || (x > 0.58 && x < 0.76)),
+  ff: (x, y) => inPoly(x, y, [[0.12, 0.22], [0.5, 0.5], [0.12, 0.78]]) || inPoly(x, y, [[0.5, 0.22], [0.88, 0.5], [0.5, 0.78]]),
+  rw: (x, y) => inPoly(x, y, [[0.88, 0.22], [0.5, 0.5], [0.88, 0.78]]) || inPoly(x, y, [[0.5, 0.22], [0.12, 0.5], [0.5, 0.78]]),
+  restart: (x, y) => (x > 0.2 && x < 0.32 && y > 0.2 && y < 0.8) || inPoly(x, y, [[0.8, 0.2], [0.34, 0.5], [0.8, 0.8]]),
+  check: (x, y) => sdSegment(x, y, 0.2, 0.52, 0.42, 0.74) < 0.09 || sdSegment(x, y, 0.42, 0.74, 0.82, 0.28) < 0.09,
+  star: (() => {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? 0.2 : 0.46;
+      pts.push([0.5 + r * Math.cos(a), 0.53 + r * Math.sin(a)]);
+    }
+    return tri(pts);
+  })(),
+  list: (x, y) => x > 0.18 && x < 0.82 && ((y > 0.24 && y < 0.34) || (y > 0.45 && y < 0.55) || (y > 0.66 && y < 0.76)),
+  back: (x, y) => sdSegment(x, y, 0.62, 0.2, 0.32, 0.5) < 0.08 || sdSegment(x, y, 0.32, 0.5, 0.62, 0.8) < 0.08,
+  audio: (x, y) =>
+    inPoly(x, y, [[0.14, 0.38], [0.3, 0.38], [0.52, 0.18], [0.52, 0.82], [0.3, 0.62], [0.14, 0.62]]) ||
+    Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.2) < 0.05 && x > 0.62 ||
+    Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.34) < 0.05 && x > 0.7,
+  sub: (x, y) => {
+    const d = sdRoundRect(x, y, 0.08, 0.2, 0.84, 0.6, 0.1);
+    if (d > 0) return false;
+    if (d > -0.07) return true;
+    return (y > 0.5 && y < 0.58 && ((x > 0.22 && x < 0.5) || (x > 0.56 && x < 0.78))) || (y > 0.64 && y < 0.72 && x > 0.22 && x < 0.66);
+  },
+};
+
+// ================= assets =================
+// card sizes (keep in sync with src/ui/cards.ts / details.ts): corner masks over server images
+// drawn at their natural size. Focus is NOT a card asset any more (0.5.0): see the ring bars below.
+const CARDS = {
+  p: [120, 180, 8], // poster (Home latest rows, Library)
+  s: [100, 150, 7], // small poster (Search)
+  t: [208, 117, 8], // landscape thumb (Home resume / libraries)
+  e: [112, 63, 6], // episode thumb (Details)
+};
+for (const k in CARDS) {
+  const [w, h, r] = CARDS[k];
+  mask('m-' + k, w, h, r);
+}
+mask('m-poster-l', 180, 270, 10); // details poster (no hardware backdrop)
+
+// focus ring: horizontal bars with the accent gradient at the exact width (src/ui/focusring.ts
+// RING_WIDTHS = image width + 2 * (BAR + 1)); the vertical bars are solid end colours
+const RING_WIDTHS = [108, 128, 216, 904];
+for (const W of RING_WIDTHS) render('fr-' + W, W, 3, (x) => [...accentAt(x / W), 1], 1);
+
+// buttons
+pill('btn', 210, 44, 22, [255, 255, 255], 0.12);
+pill('btn-f', 210, 44, 22, WHITE, 1);
+pill('btn-n', 186, 44, 22, [255, 255, 255], 0.12); // narrow pill: 3 in a 640 px card
+pill('btn-nf', 186, 44, 22, WHITE, 1);
+pill('tab-f', 150, 36, 18, WHITE, 1);
+pill('key', 60, 40, 10, [255, 255, 255], 0.08);
+pill('key-f', 60, 40, 10, WHITE, 1);
+pill('keyw', 124, 40, 10, [255, 255, 255], 0.08);
+pill('keyw-f', 124, 40, 10, WHITE, 1);
+pill('field', 520, 46, 12, SURFACE2, 1, { width: 2, color: [58, 58, 70] });
+pill('field-f', 520, 46, 12, SURFACE2, 1, { width: 2, color: A1 });
+pill('field-s', 600, 46, 12, SURFACE2, 1, { width: 2, color: [58, 58, 70] });
+pill('field-sf', 600, 46, 12, SURFACE2, 1, { width: 2, color: A1 });
+pill('hbtn', 120, 32, 16, [255, 255, 255], 0.12); // header / OSD action buttons
+pill('hbtn-f', 120, 32, 16, WHITE, 1);
+// over the video (page transparent): fully opaque backings
+pill('obtn', 120, 32, 16, [21, 21, 29], 1, { width: 1, color: [74, 74, 92] });
+pill('obtn-f', 120, 32, 16, WHITE, 1, { width: 2, color: A1 });
+pill('row-f', 372, 34, 8, WHITE, 1); // side menu row (track menu)
+pill('srow-f', 560, 36, 8, WHITE, 1); // settings row
+pill('panel', 640, 440, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
+pill('card', 640, 400, 18, SURFACE, 1);
+pill('card-pw', 680, 440, 18, SURFACE, 1); // password login card (drawn at exactly this size)
+pill('digit', 64, 84, 12, SURFACE2, 1);
+pill('toast', 600, 52, 26, [21, 21, 29], 1, { width: 2, color: A1 });
+pill('toast-e', 600, 52, 26, [40, 16, 22], 1, { width: 2, color: RED });
+pill('busy', 260, 52, 26, [21, 21, 29], 1, { width: 1, color: [74, 74, 92] });
+pill('chip', 64, 24, 6, [255, 255, 255], 0, { width: 1, color: [160, 160, 176], alpha: 0.8 });
+pill('knob', 16, 16, 8, WHITE, 1); // player knob, exact-size div background
+pill('bubble', 80, 28, 14, WHITE, 1); // seek-time bubble above the knob
+// ---- combined, native-size overlays (one image per layout, never stretched) ----
+// full-screen backdrop overlay (backdrop = ImageViewer plane under the transparent canvas, or the
+// canvas fallback): fades into the page colour on the left (text column) and below y~380 (rows),
+// darkens the top (header). Drawn 1:1 into the background canvas.
+render('ov-full', 960, 540, (x, y) => {
+  const aL = x < 200 ? 0.96 : 0.96 * (1 - smooth(Math.min(1, (x - 200) / 460)));
+  const aB = y < 180 ? 0 : smooth(Math.min(1, (y - 180) / 100)); // opaque from y=280 (strip area)
+  const aT = 0.6 * (1 - smooth(Math.min(1, y / 90)));
+  const a = 1 - (1 - aL) * (1 - aB) * (1 - aT);
+  return [...BG, a];
+}, 1);
+// small canvas backdrop (ImageViewer off): 640x360 at (320,0) under this overlay
+render('ov-hero', 640, 360, (x, y) => {
+  const aL = x < 120 ? 1 : 1 - smooth(Math.min(1, (x - 120) / 320));
+  const aB = y < 180 ? 0 : smooth(Math.min(1, (y - 180) / 100));
+  const aT = 0.6 * (1 - smooth(Math.min(1, y / 80)));
+  const a = 1 - (1 - aL) * (1 - aB) * (1 - aT);
+  return [...BG, a];
+}, 1);
+// player OSD: top and bottom strips at their drawn size (the middle stays untouched)
+gradV('ov-osd-top', 960, 110, [0, 0, 0], 0.75, 0);
+// bottom OSD: quick ramp to a strong backing behind the titles / buttons / times (over video)
+render('ov-osd-bot', 960, 250, (_x, y) => [11, 11, 16, y < 70 ? 0.9 * smooth(y / 70) : 0.9 + 0.06 * Math.min(1, (y - 70) / 60)], 1);
+// "Szukaj" tile in the libraries row (208x117, like a library thumb)
+render('tile-search', 208, 117, (x, y) => {
+  const cx = 104, cy = 54;
+  const d = Math.hypot(x - cx + 6, y - cy + 6);
+  const lens = d > 17 && d < 24;
+  const handle = sdSegment(x, y, cx + 11, cy + 11, cx + 26, cy + 26) < 4;
+  if (lens || handle) return [...WHITE, 1];
+  const t = (x / 208) * 0.6 + (y / 117) * 0.4;
+  return [...blend(blend(A1, A2, t), BG, 0.55), 1];
+});
+// logo mark (SamsungMapleFin): a maple leaf in the accent gradient (28-unit outline)
+const LEAF = [[14, 1], [16.5, 7], [21, 5], [19.5, 11], [26, 10], [23, 15], [27, 17], [19, 20], [20, 23], [15, 21], [15, 27], [13, 27], [13, 21], [8, 23], [9, 20], [1, 17], [5, 15], [2, 10], [8.5, 11], [7, 5], [11.5, 7]];
+// brand tile (brand/logo.svg): plain opaque SQUARE, vertical #1a1a24 -> #0b0b10, leaf in the
+// diagonal accent gradient (leaf = 364/512 of the tile, centred). Non-square icons: tile background
+// over the whole area, leaf sized by the shorter side.
+function brandTile(name, w, h, dir) {
+  if (dir) mkdirSync(dir, { recursive: true });
+  const side = Math.min(w, h);
+  const unit = (side * 13) / 512; // svg: 13 px per leaf unit at 512
+  const ox = w / 2 - 14 * unit;
+  const oy = h / 2 - 14 * unit;
+  const buf = Buffer.alloc(w * h * 4);
+  const ss = 4;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let sy = 0; sy < ss; sy++) {
+        for (let sx = 0; sx < ss; sx++) {
+          const px = x + (sx + 0.5) / ss, py = y + (sy + 0.5) / ss;
+          const lx = (px - ox) / unit, ly = (py - oy) / unit;
+          const c = inPoly(lx, ly, LEAF) ? accentAt((px / w + py / h) / 2) : blend([26, 26, 36], [11, 11, 16], py / h);
+          r += c[0]; g += c[1]; b += c[2];
+        }
+      }
+      const i = (y * w + x) * 4;
+      buf[i] = Math.round(r / (ss * ss)); buf[i + 1] = Math.round(g / (ss * ss)); buf[i + 2] = Math.round(b / (ss * ss)); buf[i + 3] = 255;
+    }
+  }
+  const file = png(w, h, buf);
+  writeFileSync((dir || OUT) + '/' + name + '.png', file);
+  total += file.length;
+  count++;
+}
+brandTile('logo', 28, 28); // header mark
+brandTile('logo-96', 96, 96); // boot screen
+// widget icons for the TV's app list (config.xml sizes)
+function widgetIcon(name, w, h) {
+  brandTile(name, w, h, 'public/icon');
+}
+widgetIcon('SMF_106_87', 106, 87);
+widgetIcon('SMF_115_95', 115, 95);
+widgetIcon('SMF_85_70', 85, 70);
+widgetIcon('SMF_95_78', 95, 78);
+// icons
+for (const n in SHAPES) {
+  icon(n, 20, SHAPES[n]);
+}
+render('i-star-16', 16, 16, (x, y) => (SHAPES.star(x / 16, y / 16) ? [...WHITE, 1] : [0, 0, 0, 0]), 6); // meta line
+for (const n of ['play', 'pause', 'ff', 'rw']) {
+  for (const [suffix, col] of [['l', WHITE]]) {
+    render('i-' + n + '-28' + suffix, 28, 28, (x, y) => (SHAPES[n](x / 28, y / 28) ? [...col, 1] : [0, 0, 0, 0]), 6);
+  }
+}
+
+console.log('[assets] ' + count + ' PNGs, ' + Math.round(total / 1024) + ' KB -> ' + OUT);
