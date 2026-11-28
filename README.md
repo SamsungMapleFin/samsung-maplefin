@@ -29,7 +29,21 @@ your Jellyfin server.
 
 ## Screenshots
 
-> Screenshots will be added here (taken with a demo library).
+| | |
+|---|---|
+| ![Home](docs/gallery/home.png) | ![Movie details](docs/gallery/details-movie.png) |
+| Home: hero and Continue Watching | Movie details |
+| ![Series and episodes](docs/gallery/details-series-episodes.png) | ![Library](docs/gallery/library.png) |
+| Series: seasons and episodes | Library |
+| ![Seek preview](docs/gallery/player-seek-preview.png) | ![Audio and subtitles](docs/gallery/player-track-menu.png) |
+| Player: seek preview and subtitles | Audio and subtitle selection |
+| ![Search](docs/gallery/search-results.png) | ![Server selection](docs/gallery/server.png) |
+| Search | Server selection on first start |
+
+Rendered from the app's screen gallery (`npm run gallery:shots`) with demo data. Images from the
+Blender Foundation / Blender Studio open movies (Sintel, Big Buck Bunny, Tears of Steel, Elephants Dream,
+Cosmos Laundromat, Spring, Sprite Fright, Coffee Run) under CC BY 2.5/3.0/4.0; see
+[`gallery/media/CREDITS.md`](gallery/media/CREDITS.md). Titles and descriptions are made up for the gallery.
 
 ## Features
 
@@ -73,13 +87,33 @@ server on your local network with the developer account `develop`. You need a co
 router with a web server, ...) in the same network for the installation; it does not need to stay on
 afterwards.
 
-### 1. Get the widget
+### 1 + 2. Serve the widget on your network
 
-Download `SamsungMapleFin_<version>_Europe_<date>.zip` and `widgetlist.xml` from the
-[latest release](https://github.com/SamsungMapleFin/samsung-maplefin/releases/latest)
-(or [build it yourself](#building-from-source)).
+The TV downloads the app from a web server on your local network: it requests
+`http://<computer>/widgetlist.xml` on **port 80** and then the zip named in it. The helper
+[`tools/serve-widget.py`](tools/serve-widget.py) does everything in one command (Python 3, no
+dependencies): it downloads the latest release, serves `widgetlist.xml` + the zip, prints this computer's
+address and the steps for the TV, and shows when the TV has downloaded the app.
 
-### 2. Serve it on your network
+```sh
+curl -LO https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py
+sudo python3 serve-widget.py          # Windows: run as administrator, without sudo
+```
+
+Or with Docker (host network, so the TV reaches port 80 of this computer):
+
+```sh
+docker run --rm -it --network host python:3-alpine sh -c \
+  "wget -qO- https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py | python3 -"
+```
+
+Options: `--version v0.5.24` (a specific release), `--zip <file>` (a local zip),
+`--from-jellyfin http://<jellyfin-host>:8096` (the app shipped by the server plugin), `--ip <address>`.
+Keep it running until the TV has installed the app (step 4), then stop it with Ctrl+C.
+
+<details>
+<summary><b>Manual alternative: any web server</b></summary>
+
 
 The TV requests `http://<web-server>/widgetlist.xml` on **port 80** and then downloads the zip from the URL
 in that file. Create this layout:
@@ -118,6 +152,10 @@ sudo python3 -m http.server 80        # port 80 is required; stop it with Ctrl+C
 ```
 
 Check from another device that `http://<your-ip>/widgetlist.xml` opens.
+
+Download `SamsungMapleFin_<version>_Europe_<date>.zip` and `widgetlist.xml` from the
+[latest release](https://github.com/SamsungMapleFin/samsung-maplefin/releases/latest) for this.
+</details>
 
 ### 3. Log in as `develop` on the TV
 
@@ -175,6 +213,31 @@ but leaves a **short gap every 30 seconds** and makes seeking slower. The
 adapts Jellyfin's HLS stream to what the 2010 player understands; the app detects it automatically
 (Settings shows the active stream mode) and switches to one continuous stream with native seeking and
 trickplay thumbnails. It only adds its own endpoints and does not change anything for other clients.
+
+## How updates work
+
+```
+ GitHub releases ──► plugin repository ──────► Jellyfin server ──────────► TV
+ (app + plugin)      samsungmaplefin.github.io  Dashboard → Plugins        SamsungMapleFin app
+                     /manifest.json             (update / auto-update)     loads the newest app
+                     one build per Jellyfin     plugin serves the app at   from the plugin on start
+                     version                    /SamsungMapleFin/App/*     (bundled copy = fallback)
+```
+
+| Part | How it is updated |
+|---|---|
+| **TV app** | Installed **once** with the developer sync. Afterwards it updates itself from the server plugin: on start it checks `/SamsungMapleFin/App/manifest.json` and loads a newer app from there; if the new version fails to start, the copy built into the widget runs and that version is not tried again (since app 0.5.25 with plugin 0.2.4; [`docs/self-update.md`](docs/self-update.md)). Without the plugin, updating means syncing the widget again (`serve-widget.py`). |
+| **Server plugin** | Installed from the repository URL; new versions appear in Jellyfin under Dashboard → Plugins (installed automatically when auto-update is on). New plugin versions are released automatically when **(a)** a new app version is released (the plugin ships it), **(b)** a new stable Jellyfin appears (daily check; one build per Jellyfin version, Jellyfin picks the matching one), **(c)** the translations change (→ new app release → (a)). |
+| **Translations** | Synced weekly from jellyfin-web (92 languages, English fallback per string); a change produces a new app release. |
+
+| Jellyfin server | Plugin build installed by Jellyfin |
+|---|---|
+| 12.4 and newer stable | `x.y.z.0` (built against the Jellyfin NuGet packages) |
+| 13.0 unstable (nightly) | `x.y.z.1` (built against the unstable server) |
+
+Where to see the versions: the app version under **Settings** on the TV (with "server" when the app
+runs from the plugin), the plugin version in Jellyfin under **Dashboard → Plugins**, and both in
+`http://<jellyfin-host>:8096/SamsungMapleFin/Info` (`Version`, `AppVersion`).
 
 ## Troubleshooting
 
