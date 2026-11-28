@@ -82,82 +82,12 @@ Reports for other models are welcome: please open an issue with the model number
 
 ## Installation on the TV
 
-The 2010 firmware cannot install apps from USB. It can, however, download "user applications" from a web
-server on your local network with the developer account `develop`. You need a computer (or NAS, Raspberry Pi,
-router with a web server, ...) in the same network for the installation; it does not need to stay on
-afterwards.
+The 2010 firmware cannot install apps from USB. It installs "user applications" with the developer
+account `develop` and *User Application Synchronization*, which downloads `http://<IP>/widgetlist.xml`
+and the app zip named in it. A **public install server** at **`49.13.208.121`** always serves the latest
+release, so all you need is the TV.
 
-### 1 + 2. Serve the widget on your network
-
-The TV downloads the app from a web server on your local network: it requests
-`http://<computer>/widgetlist.xml` on **port 80** and then the zip named in it. The helper
-[`tools/serve-widget.py`](tools/serve-widget.py) does everything in one command (Python 3, no
-dependencies): it downloads the latest release, serves `widgetlist.xml` + the zip, prints this computer's
-address and the steps for the TV, and shows when the TV has downloaded the app.
-
-```sh
-curl -LO https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py
-sudo python3 serve-widget.py          # Windows: run as administrator, without sudo
-```
-
-Or with Docker (host network, so the TV reaches port 80 of this computer):
-
-```sh
-docker run --rm -it --network host python:3-alpine sh -c \
-  "wget -qO- https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py | python3 -"
-```
-
-Options: `--version v0.5.24` (a specific release), `--zip <file>` (a local zip),
-`--from-jellyfin http://<jellyfin-host>:8096` (the app shipped by the server plugin), `--ip <address>`.
-Keep it running until the TV has installed the app (step 4), then stop it with Ctrl+C.
-
-<details>
-<summary><b>Manual alternative: any web server</b></summary>
-
-
-The TV requests `http://<web-server>/widgetlist.xml` on **port 80** and then downloads the zip from the URL
-in that file. Create this layout:
-
-```
-www/
-├── widgetlist.xml
-└── Widgets/
-    └── SamsungMapleFin_0.5.21_Europe_20261128.zip
-```
-
-`widgetlist.xml` must name the exact zip file, its size in bytes and the address of your web server (the
-release file has `YOUR-WEB-SERVER` as a placeholder):
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<rsp stat="ok">
-<list>
-<widget id="SamsungMapleFin">
-<title>SamsungMapleFin</title>
-<compression type="zip" size="293411"/>
-<description/>
-<download>http://192.0.2.10/Widgets/SamsungMapleFin_0.5.21_Europe_20261128.zip</download>
-</widget>
-</list>
-</rsp>
-```
-
-(`192.0.2.10` stands for your computer's LAN address; `size` is the zip size, e.g. `stat -c %s <zip>`.)
-
-Any web server works. The quickest is Python:
-
-```sh
-cd www
-sudo python3 -m http.server 80        # port 80 is required; stop it with Ctrl+C after the installation
-```
-
-Check from another device that `http://<your-ip>/widgetlist.xml` opens.
-
-Download `SamsungMapleFin_<version>_Europe_<date>.zip` and `widgetlist.xml` from the
-[latest release](https://github.com/SamsungMapleFin/samsung-maplefin/releases/latest) for this.
-</details>
-
-### 3. Log in as `develop` on the TV
+### 1. Log in as `develop` on the TV
 
 The login is opened with the **red (A)** button. Many C-series remotes have no coloured A/B/C/D
 buttons; see [No red button on your remote?](#no-red-button-on-your-remote) below.
@@ -187,17 +117,22 @@ buttons; see [No red button on your remote?](#no-red-button-on-your-remote) belo
 - **Use a smartphone remote app** that supports the 2010 Samsung TVs (legacy network remote on port 55000)
   and has colour keys, or **any universal remote** with colour keys programmed for Samsung TVs.
 
-### 4. Synchronize
+### 2. Synchronize
 
 1. Still in Internet@TV, open **Settings** (Tools button or the settings item at the bottom of the screen).
-2. Go to **Developer** → **IP Address setup** and enter the IP address of your web server.
+2. Go to **Developer** → **IP Address setup** and enter **`49.13.208.121`**.
 3. Choose **Synchronize user applications** (*User Application Synchronization*). The TV downloads and
-   installs the widget; a progress bar is shown.
+   installs the app; a progress bar is shown.
 4. Leave the menu. **SamsungMapleFin** now appears in the Internet@TV widget list (with a "user" marker).
 
-To update the app later, replace the zip (and its name/size in `widgetlist.xml`) and synchronize again.
+That's it. You need this only once: afterwards the app updates itself through the
+[server plugin](#4-recommended-the-server-plugin) (see [How updates work](#how-updates-work)).
 
-### 5. First start
+> The install server is community-hosted and refreshes from the GitHub releases every 30 minutes. It uses
+> plain HTTP because the 2010 firmware hard-codes `http://<IP>/widgetlist.xml` on port 80 (no HTTPS, no
+> host names). It only serves the public release files; the TV sends it nothing but these two requests.
+
+### 3. First start
 
 1. Start SamsungMapleFin from the widget list.
 2. **Choose your server:** pick it from the list found on your network, or enter its address
@@ -205,7 +140,7 @@ To update the app later, replace the zip (and its name/size in `widgetlist.xml`)
 3. **Sign in** with Quick Connect (approve the code in another Jellyfin app: Settings → Quick Connect) or with
    user name and password.
 
-### 6. Recommended: the server plugin
+### 4. Recommended: the server plugin
 
 Without the plugin the app plays Jellyfin's transcoded segments one after another, which works everywhere
 but leaves a **short gap every 30 seconds** and makes seeking slower. The
@@ -213,6 +148,91 @@ but leaves a **short gap every 30 seconds** and makes seeking slower. The
 adapts Jellyfin's HLS stream to what the 2010 player understands; the app detects it automatically
 (Settings shows the active stream mode) and switches to one continuous stream with native seeking and
 trickplay thumbnails. It only adds its own endpoints and does not change anything for other clients.
+
+### Alternatives: serve the app from your own computer
+
+Use one of these if you prefer not to use the public server or the TV cannot reach the internet. Enter
+your computer's LAN address in step 2 instead of 49.13.208.121.
+
+#### (a) Install server with Docker (stays up, follows new releases)
+
+The same server as the public one ([`install-server/`](install-server/)), on your LAN:
+
+```sh
+git clone https://github.com/SamsungMapleFin/samsung-maplefin && cd samsung-maplefin
+docker build -t samsungmaplefin-install install-server
+docker run -d -p 80:80 -e PUBLIC_IP=<your-PC-LAN-IP> samsungmaplefin-install
+```
+
+#### (b) One-shot helper: `tools/serve-widget.py`
+
+Serves the latest release from your computer until you stop it (Python 3, no dependencies). It prints
+your computer's address (enter that on the TV instead of 49.13.208.121) and shows when the TV has
+downloaded the app.
+
+```sh
+curl -LO https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py
+sudo python3 serve-widget.py          # Windows: run as administrator, without sudo
+```
+
+Or with Docker (host network, so the TV reaches port 80 of this computer):
+
+```sh
+docker run --rm -it --network host python:3-alpine sh -c \
+  "wget -qO- https://raw.githubusercontent.com/SamsungMapleFin/samsung-maplefin/main/tools/serve-widget.py | python3 -"
+```
+
+Options: `--version v0.5.24` (a specific release), `--zip <file>` (a local zip),
+`--from-jellyfin http://<jellyfin-host>:8096` (the app shipped by the server plugin), `--ip <address>`.
+Keep it running until the TV has installed the app (step 2), then stop it with Ctrl+C.
+
+#### (c) Any web server
+
+<details>
+<summary><b>Show the manual setup</b></summary>
+
+
+The TV requests `http://<web-server>/widgetlist.xml` on **port 80** and then downloads the zip from the URL
+in that file. Create this layout:
+
+```
+www/
+├── widgetlist.xml
+└── Widgets/
+    └── SamsungMapleFin_0.5.25_Europe_20261128.zip
+```
+
+`widgetlist.xml` must name the exact zip file, its size in bytes and the address of your web server (the
+release file has `YOUR-WEB-SERVER` as a placeholder):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<rsp stat="ok">
+<list>
+<widget id="SamsungMapleFin">
+<title>SamsungMapleFin</title>
+<compression type="zip" size="293411"/>
+<description/>
+<download>http://192.0.2.10/Widgets/SamsungMapleFin_0.5.25_Europe_20261128.zip</download>
+</widget>
+</list>
+</rsp>
+```
+
+(`192.0.2.10` stands for your computer's LAN address; `size` is the zip size, e.g. `stat -c %s <zip>`.)
+
+Any web server works. The quickest is Python:
+
+```sh
+cd www
+sudo python3 -m http.server 80        # port 80 is required; stop it with Ctrl+C after the installation
+```
+
+Check from another device that `http://<your-ip>/widgetlist.xml` opens.
+
+Download `SamsungMapleFin_<version>_Europe_<date>.zip` and `widgetlist.xml` from the
+[latest release](https://github.com/SamsungMapleFin/samsung-maplefin/releases/latest) for this.
+</details>
 
 ## How updates work
 
@@ -226,7 +246,7 @@ trickplay thumbnails. It only adds its own endpoints and does not change anythin
 
 | Part | How it is updated |
 |---|---|
-| **TV app** | Installed **once** with the developer sync. Afterwards it updates itself from the server plugin: on start it checks `/SamsungMapleFin/App/manifest.json` and loads a newer app from there; if the new version fails to start, the copy built into the widget runs and that version is not tried again (since app 0.5.25 with plugin 0.2.4; [`docs/self-update.md`](docs/self-update.md)). Without the plugin, updating means syncing the widget again (`serve-widget.py`). |
+| **TV app** | Installed **once** with the developer sync. Afterwards it updates itself from the server plugin: on start it checks `/SamsungMapleFin/App/manifest.json` and loads a newer app from there; if the new version fails to start, the copy built into the widget runs and that version is not tried again (since app 0.5.25 with plugin 0.2.4; [`docs/self-update.md`](docs/self-update.md)). Without the plugin, updating means synchronizing again (the install server always has the latest release). |
 | **Server plugin** | Installed from the repository URL; new versions appear in Jellyfin under Dashboard → Plugins (installed automatically when auto-update is on). New plugin versions are released automatically when **(a)** a new app version is released (the plugin ships it), **(b)** a new stable Jellyfin appears (daily check; one build per Jellyfin version, Jellyfin picks the matching one), **(c)** the translations change (→ new app release → (a)). |
 | **Translations** | Synced weekly from jellyfin-web (92 languages, English fallback per string); a change produces a new app release. |
 
@@ -244,7 +264,9 @@ runs from the plugin), the plugin version in Jellyfin under **Dashboard → Plug
 <details>
 <summary><b>The TV does not find the app when synchronizing</b></summary>
 
-- The web server must answer on port 80: `http://<ip>/widgetlist.xml` (no port in the IP setting).
+- With the public install server: check the IP (`49.13.208.121`) and that the TV has internet access
+  (Internet@TV shows its content). `http://49.13.208.121/widgetlist.xml` should open in any browser.
+- With your own server: it must answer on port 80, `http://<ip>/widgetlist.xml` (no port in the IP setting).
 - The `<download>` URL must be reachable from the TV and point to the exact zip name; `size` must match.
 - You must be logged in as `develop` in Internet@TV.
 - Some firewalls block port 80 by default (e.g. `ufw allow 80/tcp`).
