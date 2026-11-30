@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { inFont } from './wgl4.mjs';
 
-export const TAG = 'v10.10.7';
+export const TAG = 'v12.4';
 const VENDOR = 'i18n/vendor';
 const OUT = 'public/i18n';
 const MIN_COVERAGE = 0; // ship every jellyfin-web language; missing keys fall back to en-us per key
