@@ -72,8 +72,8 @@ Cosmos Laundromat, Spring, Sprite Fright, Coffee Run) under CC BY 2.5/3.0/4.0; s
 - **Seek preview** with trickplay thumbnails (server plugin + Jellyfin trickplay images), accelerated
   skipping, number keys to jump, and a **scenes** list on the OSD.
 - **Audio and subtitle track** selection (remembered per series). Text subtitles (SRT, VTT, ASS/SSA) are
-  drawn by the app, with **offset**, **size** and **background** settings; image subtitles are burned in
-  by the server. Configurable subtitle method.
+  drawn by the app, with an **offset** (player menu) and **size** / **background** settings with a live
+  sample (Settings → Subtitles); image subtitles are burned in by the server. Configurable subtitle method.
 - **Server video transcoding by default** (Settings → Transcoding): the server always re-encodes the
   picture to H.264 the TV decodes; switch it off to allow direct play / video copy. The picture keeps its
   aspect ratio (letterboxed). Streaming **quality** limit, optional **5.1 audio** (AC3) for the native HLS.

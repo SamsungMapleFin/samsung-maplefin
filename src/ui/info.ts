@@ -6,21 +6,33 @@ import { IMG, config, STREAM_PREFS } from '../config';
 import { log, recentLines } from '../debug';
 import { activeMode, streamEnv } from '../jellyfin/stream';
 import type { Key } from '../platform/types';
-import { BITRATES, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
+import { BITRATES, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, SUB_SIZES, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
 import { asset, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 import { GLYPHS, LANGS, langName, loadLang, t, uiLang } from '../i18n';
 import { type PickItem, openPicker } from './picker';
 import { logout } from './home';
 import { segmentActionName, segmentTypeName } from '../jellyfin/mediasegments';
+import { subClass, subSizeName, subsHooks } from './subs';
 
 const PX = 160;
 const PY = 5;
 const SET_Y = 162;
 const PANEL_H = 530;
 
-const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, first: 0, logoutArmed: 0, uiGen: -1 };
+const I = { open: false, made: false, root: null as HTMLElement | null, prev: null as HTMLElement | null, idx: 0, first: 0, logoutArmed: 0, uiGen: -1, sec: '' };
 
-const ITEMS = ['lang', 'quality', 'transcode', 'subs', 'audio', 'segments', 'autonext', 'iv', 'mode', 'server', 'logs', 'logout'];
+/** the settings, grouped: the first page lists the sections, OK opens one, RETURN goes back */
+const SECTIONS: { [id: string]: string[] } = {
+  general: ['lang', 'iv'],
+  playback: ['quality', 'transcode', 'audio', 'autonext', 'segments', 'mode'],
+  subtitles: ['subs', 'subsize', 'subbox'],
+  account: ['server', 'logs', 'logout'],
+};
+const TOP = ['general', 'playback', 'subtitles', 'account'];
+/** rows of the page shown (TOP or one section) */
+let ITEMS: string[] = TOP;
+/** section page: rows from this y (no server / user block) */
+const SEC_Y = 70;
 /** rows visible at once (the list scrolls by one row when the focus leaves them) */
 const VISIBLE = 10;
 
@@ -40,10 +52,20 @@ function langText(): string {
   return t('displayLanguage') + ': ' + name;
 }
 
+function sectionName(id: string): string {
+  if (id === 'general') return t('general');
+  if (id === 'playback') return t('playbackHeader');
+  if (id === 'subtitles') return t('subtitles');
+  return t('server');
+}
+
 function label(id: string): string {
+  if (SECTIONS[id]) return sectionName(id);
   if (id === 'lang') return langText();
   if (id === 'mode') return modeText();
   if (id === 'subs') return t('burnSubtitles') + ': ' + (settings.subMethod === 'text' ? t('no') : settings.subMethod === 'auto' ? t('auto') : t('yes'));
+  if (id === 'subsize') return t('textSize') + ': ' + subSizeName();
+  if (id === 'subbox') return t('textBackground') + ': ' + (settings.subBox ? t('default') : t('none'));
   if (id === 'segments') return t('segActions');
   if (id === 'audio') return t('audioChannels') + ': ' + (settings.audio51 ? '5.1 (AC3)' : '2.0');
   if (id === 'autonext') return t('autoNext') + ': ' + yesNo(settings.autoNext);
@@ -76,6 +98,11 @@ function make(): void {
   r.style.zIndex = '36'; // above the focus ring (30)
   r.style.visibility = 'hidden';
   I.root = r;
+  // subtitle sample where the player draws subtitles (same box, same class), over the screen below
+  const p = mk(byId('app')!, 'inf-prev', '', 60, 440, 840, 72);
+  p.style.zIndex = '36';
+  p.style.visibility = 'hidden';
+  I.prev = p;
 }
 
 /** " (server)" when the self-update shell runs the copy from the server plugin */
@@ -86,22 +113,68 @@ function shellSource(): string {
 }
 
 function render(): void {
-  const plugin = streamEnv.plugin === null ? '?' : streamEnv.plugin ? t('yes') : t('no');
-  const rows: [string, string][] = [
-    [t('server'), settings.server],
-    [t('user'), settings.userName || '-'],
-    [t('plugins') + ': SamsungMapleFin', plugin + (streamEnv.plugin ? ' (' + streamEnv.pluginBase + ')' : '')],
-    [t('version'), config.clientName + ' ' + config.version + shellSource()],
-  ];
-  let h = asset('panel-tall', 0, 0, 640, PANEL_H) + div('t s22 b c1', 40, 24, 560, 28, esc(t('settings')));
-  for (let i = 0; i < rows.length; i++) {
-    h += div('t s14 c2', 40, 64 + i * 22, 180, 20, esc(rows[i][0])) + div('t s14 c1', 220, 64 + i * 22, 380, 20, esc(rows[i][1]));
+  let h: string;
+  if (I.sec) {
+    // a section: title "Settings › Name", its rows; the subtitles page is short (the sample shows below it)
+    const short = I.sec === 'subtitles';
+    h = asset(short ? 'panel-short' : 'panel-tall', 0, 0, 640, short ? 200 : PANEL_H) + div('t s22 b c1', 40, 24, 400, 28, esc(t('settings') + ' \u203a ' + sectionName(I.sec)));
+    h += '<div id="inf-rows" style="left:40px;top:' + SEC_Y + 'px;width:560px;height:' + VISIBLE * 36 + 'px"></div>';
+  } else {
+    const plugin = streamEnv.plugin === null ? '?' : streamEnv.plugin ? t('yes') : t('no');
+    const rows: [string, string][] = [
+      [t('server'), settings.server],
+      [t('user'), settings.userName || '-'],
+      [t('plugins') + ': SamsungMapleFin', plugin + (streamEnv.plugin ? ' (' + streamEnv.pluginBase + ')' : '')],
+      [t('version'), config.clientName + ' ' + config.version + shellSource()],
+    ];
+    h = asset('panel-tall', 0, 0, 640, PANEL_H) + div('t s22 b c1', 40, 24, 400, 28, esc(t('settings')));
+    for (let i = 0; i < rows.length; i++) {
+      h += div('t s14 c2', 40, 64 + i * 22, 180, 20, esc(rows[i][0])) + div('t s14 c1', 220, 64 + i * 22, 380, 20, esc(rows[i][1]));
+    }
+    h += div('line', 40, SET_Y - 8, 560, 1, '');
+    h += '<div id="inf-rows" style="left:40px;top:' + SET_Y + 'px;width:560px;height:' + VISIBLE * 36 + 'px"></div>';
   }
-  h += div('line', 40, SET_Y - 8, 560, 1, '');
-  h += '<div id="inf-rows" style="left:40px;top:' + SET_Y + 'px;width:560px;height:' + VISIBLE * 36 + 'px"></div>';
   h += '<div id="inf-pos" class="t r s13 c2" style="left:440px;top:32px;width:160px;height:18px"></div>';
   setHtml(I.root, h);
   renderRows();
+}
+
+/** sample subtitle on the subtitles page, drawn like the player draws one (class re-set together with
+ * the text: Maple does not re-lay out a class change alone) */
+function renderPreview(): void {
+  const on = I.open && I.sec === 'subtitles';
+  if (on) {
+    setHtml(I.prev, '<div class="' + subClass() + '" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"><span>' + esc(t('subPreview')) + '</span></div>');
+  }
+  vis(I.prev, on);
+}
+
+/** opens a section (sec) or the section list (''), focus on row idx */
+function showPage(sec: string, idx: number): void {
+  I.sec = sec;
+  ITEMS = sec ? SECTIONS[sec] : TOP;
+  I.idx = idx;
+  I.first = 0;
+  I.logoutArmed = 0;
+  render();
+}
+
+function isSubLook(id: string): boolean {
+  return id === 'subsize' || id === 'subbox';
+}
+
+/** rows that open a page or a list of their own: a "›" on the right */
+const SUBMENU: { [id: string]: number } = { segments: 1, server: 1, logs: 1 };
+
+/** "Name: value" -> name on the left, value on the right (a "›" for sections and sub-menus) */
+function rowInner(j: number): string {
+  const id = ITEMS[j];
+  const l = label(id);
+  const c = l.indexOf(': ');
+  const name = c > 0 ? l.substring(0, c) : l;
+  const value = c > 0 ? l.substring(c + 2) : SECTIONS[id] || SUBMENU[id] ? '\u203a' : '';
+  return '<div class="t" style="left:16px;top:0px;width:' + (value ? 300 : 530) + 'px;height:36px">' + esc(name) + '</div>' +
+    (value ? '<div class="t r' + (j === I.idx ? '' : ' c2') + '" style="left:322px;top:0px;width:222px;height:36px">' + esc(value) + '</div>' : '');
 }
 
 /** the visible window of setting rows (+ "n / total", arrows when there is more) */
@@ -109,29 +182,25 @@ function renderRows(): void {
   let h = '';
   for (let j = I.first; j < Math.min(ITEMS.length, I.first + VISIBLE); j++) {
     h += '<div id="inf' + j + '" class="' + (j === I.idx ? 'srowf' : 'srow') + '" style="left:0px;top:' + (j - I.first) * 36 + 'px;width:560px;height:36px">' +
-      '<div class="t" style="left:16px;top:0px;width:530px;height:36px">' + esc(label(ITEMS[j])) + '</div></div>';
+      rowInner(j) + '</div>';
   }
   setHtml(byId('inf-rows'), h);
   setHtml(byId('inf-pos'), (I.first > 0 ? '\u25b2 ' : '') + (I.idx + 1) + ' / ' + ITEMS.length + (I.first + VISIBLE < ITEMS.length ? ' \u25bc' : ''));
+  renderPreview();
 }
 
 function setRow(j: number): void {
   const el = byId('inf' + j);
   setClass(el, j === I.idx ? 'srowf' : 'srow');
-  const inner = el ? (el.firstChild as HTMLElement | null) : null;
-  if (inner) inner.innerHTML = esc(label(ITEMS[j]));
+  setHtml(el, rowInner(j));
 }
 
 export function toggleInfo(): void {
   make();
   I.open = !I.open;
-  if (I.open) {
-    I.idx = 0;
-    I.first = 0;
-    I.logoutArmed = 0;
-    render();
-  }
+  if (I.open) showPage('', 0);
   vis(I.root, I.open);
+  renderPreview();
   if (!I.open) app.platform.focusAnchor();
 }
 
@@ -189,6 +258,11 @@ function pickLanguage(): void {
   });
 }
 
+/** screen y of the focused settings row (a drop-down opens there) */
+function rowY(): number {
+  return PY + (I.sec ? SEC_Y : SET_Y) + (I.idx - I.first) * 36;
+}
+
 function bitrateText(m: number): string {
   return m ? m + ' Mb/s' : t('auto') + ' (' + Math.round(config.maxStreamingBitrate / 1000000) + ' Mb/s)';
 }
@@ -202,7 +276,42 @@ function pickQuality(): void {
     saveSettings();
     log('settings', 'maxBitrateMbps=' + v + ' (next playback start)');
     setRow(I.idx);
-  });
+  }, undefined, { rowY: rowY() });
+}
+
+/** burn subtitles: text in the app / auto / burned in by the server */
+function pickSubMethod(): void {
+  const names: { [m: string]: string } = { text: t('no'), auto: t('auto'), burn: t('yes') };
+  const items: PickItem[] = [];
+  for (let i = 0; i < SUB_METHODS.length; i++) items.push({ label: names[SUB_METHODS[i]], value: SUB_METHODS[i] });
+  openPicker(t('burnSubtitles'), items, settings.subMethod, function (v: string) {
+    settings.subMethod = v as (typeof SUB_METHODS)[number];
+    saveSettings();
+    log('settings', 'subMethod=' + v + ' (next playback start)');
+    setRow(I.idx);
+  }, undefined, { rowY: rowY() });
+}
+
+/** text size: the sample below follows the focus; RETURN puts the old size back */
+function pickSubSize(): void {
+  const old = settings.subSize;
+  const items: PickItem[] = [];
+  for (let i = 0; i < SUB_SIZES.length; i++) {
+    settings.subSize = SUB_SIZES[i];
+    items.push({ label: subSizeName(), value: SUB_SIZES[i] });
+  }
+  settings.subSize = old;
+  const preview = function (v: string): void {
+    settings.subSize = v as (typeof SUB_SIZES)[number];
+    renderPreview();
+  };
+  openPicker(t('textSize'), items, old, function (v: string) {
+    preview(v);
+    saveSettings();
+    log('settings', 'subSize=' + v);
+    setRow(I.idx);
+    subsHooks.appearance(); // a subtitle on screen (settings opened over the player) follows
+  }, undefined, { rowY: rowY(), onMove: preview, onCancel: function () { preview(old); } });
 }
 
 /** media segments: pick a type, then its action (None / Ask To Skip / Skip); back to the types */
@@ -224,9 +333,26 @@ function pickSegments(focus?: string): void {
   }, focus);
 }
 
+/** LEFT / RIGHT (OK: next, wrapping) on text size / background; saved, previewed at once */
+function stepSubLook(d: number, wrap: boolean): void {
+  if (ITEMS[I.idx] === 'subsize') {
+    let i = SUB_SIZES.indexOf(settings.subSize) + d;
+    if (wrap) i = (i + SUB_SIZES.length) % SUB_SIZES.length;
+    settings.subSize = SUB_SIZES[Math.max(0, Math.min(SUB_SIZES.length - 1, i))];
+  } else settings.subBox = !settings.subBox;
+  saveSettings();
+  log('settings', 'subSize=' + settings.subSize + ' subBox=' + settings.subBox);
+  setRow(I.idx);
+  renderPreview();
+  subsHooks.appearance(); // a subtitle on screen (settings opened over the player) follows
+}
+
 function activate(): void {
   const id = ITEMS[I.idx];
-  if (id === 'server') {
+  if (SECTIONS[id]) {
+    showPage(id, 0);
+    return;
+  } else if (id === 'server') {
     toggleInfo();
     go('server');
     return;
@@ -256,6 +382,12 @@ function activate(): void {
     settings.streamMode = STREAM_PREFS[(i + 1) % STREAM_PREFS.length];
     saveSettings();
     log('settings', 'streamMode=' + settings.streamMode + ' (active ' + activeMode() + ')');
+  } else if (id === 'subsize') {
+    pickSubSize();
+    return;
+  } else if (id === 'subbox') {
+    stepSubLook(1, true);
+    return;
   } else if (id === 'audio') {
     settings.audio51 = !settings.audio51;
     saveSettings();
@@ -269,10 +401,8 @@ function activate(): void {
     saveSettings();
     log('settings', 'videoTranscode=' + settings.videoTranscode + ' (next playback start)');
   } else if (id === 'subs') {
-    const k = SUB_METHODS.indexOf(settings.subMethod);
-    settings.subMethod = SUB_METHODS[(k + 1) % SUB_METHODS.length];
-    saveSettings();
-    log('settings', 'subMethod=' + settings.subMethod + ' (next playback start)');
+    pickSubMethod();
+    return;
   } else if (id === 'iv') {
     config.useImageViewer = !config.useImageViewer;
     persistFlag('useImageViewer', config.useImageViewer);
@@ -306,12 +436,12 @@ export function infoKey(k: Key): boolean {
         setHtml(byId('inf-pos'), (I.first > 0 ? '\u25b2 ' : '') + (I.idx + 1) + ' / ' + ITEMS.length + (I.first + VISIBLE < ITEMS.length ? ' \u25bc' : ''));
       }
     }
-  } else if (k === 'enter') activate();
+  } else if ((k === 'left' || k === 'right') && isSubLook(ITEMS[I.idx])) stepSubLook(k === 'left' ? -1 : 1, false);
+  else if (k === 'enter') activate();
   else if (k === 'yellow') {
-    I.idx = 0;
-    I.first = 0;
-    renderRows();
+    showPage('general', 0); // the language
     activate();
-  } else if (k === 'blue' || k === 'back' || k === 'info' || k === 'exit') toggleInfo();
+  } else if (k === 'back' && I.sec) showPage('', TOP.indexOf(I.sec));
+  else if (k === 'blue' || k === 'back' || k === 'info' || k === 'exit') toggleInfo();
   return true;
 }

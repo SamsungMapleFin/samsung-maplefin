@@ -82,6 +82,9 @@
 /* side menu rows 372x34 */
 .mrow { text-overflow: ellipsis; color: #d0d0da; font-size: 15px; line-height: 34px; white-space: nowrap; }
 .mrowf { text-overflow: ellipsis; background-image: url(img/row-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 34px; font-weight: bold; white-space: nowrap; }
+/* settings drop-down box (solid, CSS 2.1: no radius) */
+.ddbox { background-color: #262633; border: 1px solid #4a4a5e; }
+
 /* settings rows 560x36 */
 .srow { text-overflow: ellipsis; color: #d0d0da; font-size: 15px; line-height: 36px; white-space: nowrap; }
 .srowf { text-overflow: ellipsis; background-image: url(img/srow-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 36px; font-weight: bold; white-space: nowrap; }

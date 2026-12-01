@@ -13,8 +13,12 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
 - **Details:** watched / favourite toggles (movie, episode, season, series); second page (DOWN): Scenes,
   Cast & Crew (filmography), More Like This, Trailers / Special Features (shared strip: `src/ui/rows.ts`).
 - **Library:** sort, filter, A-Z (NameLessThan count), collections / playlists / person views, memo per view.
-- **Player:** OSD Scenes list; Audio / Subtitles menu: subtitle size + background (live).
-- **Settings** (scrolls, 12 rows): quality limit, audio 2.0 / 5.1 (AC3, plugin HLS), autoplay next episode.
+- **Player:** OSD Scenes list; Audio / Subtitles menu: tracks + subtitle offset.
+- **Settings in sections** (General, Media playback, Subtitles, Server; OK opens, RETURN back): name left,
+  value right; choices with more than two values open a drop-down at the row (picker `DropDown`), two-value
+  settings toggle on OK. New: quality limit, audio 2.0 / 5.1 (AC3, plugin HLS), autoplay next episode,
+  subtitle size + background with a sample subtitle where the player draws them (follows the drop-down focus,
+  RETURN restores).
 - **Login:** pick one of `/Users/Public`; **search:** + collections + people (`/Persons`).
 - **Maple 5.1 never sends DELETE / PUT** (stays at readyState 1/2): un-favourite / unplayed go through
   `POST /UserItems/{id}/UserData`; a replaced stream's transcode ends with the "stopped" report (Jellyfin's
@@ -31,7 +35,8 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
 4. Details second page with four rows: memory / speed (heartbeat log: dom, img counts).
 5. Settings -> Audio channels 5.1: native HLS with AC3 plays, with sound, at a normal level.
 6. Autoplay next episode: countdown toast, OK / RETURN.
-7. Subtitle size Extra Large + no background: readable, within the screen.
+7. Settings -> Subtitles: the sample matches real subtitles; Extra Large + no background readable.
+   Settings text at 15 px: as tight as in the emulator (~17 % narrower than Arial metrics there)?
 8. The yellow corner top left (Maple's focus box around the key anchor?): visible on the TV?
 
 ## 0.5.1: DOM renderer, hardened (BUILT, `npm run build` green)

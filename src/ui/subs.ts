@@ -7,6 +7,7 @@ import { log } from '../debug';
 import { request } from '../net';
 import { settings } from '../settings';
 import { esc } from '../util';
+import { t } from '../i18n';
 
 const SLICE_MS = 10;
 const SLICE_GAP_MS = 20;
@@ -319,6 +320,20 @@ export function loadSubs(url: string, startSec?: number): void {
 /** the subtitle box classes for the appearance settings (size, black box behind the text) */
 export function subClass(): string {
   return 'sub sub-' + settings.subSize + (settings.subBox ? '' : ' subnb');
+}
+
+/** the text size setting by name */
+export function subSizeName(): string {
+  switch (settings.subSize) {
+    case 'small':
+      return t('sizeSmall');
+    case 'large':
+      return t('sizeLarge');
+    case 'xlarge':
+      return t('sizeXLarge');
+    default:
+      return t('sizeNormal');
+  }
 }
 
 /** set by the player: repaint the current cue after an appearance change */

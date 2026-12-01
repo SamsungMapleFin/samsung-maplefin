@@ -107,13 +107,22 @@ export const TESTS = [
       await t.waitFor('home', 'var h = document.getElementById("h-rows"); return !!h && h.innerHTML.indexOf("Continue Watching") >= 0;');
       await t.key('UP', 'RIGHT', 'RIGHT', 'ENTER');
       await t.waitFor('settings panel', visible('info'));
+      t.expect((await t.text('info')).indexOf('Subtitles') >= 0, 'settings: sections (subtitles)');
+      await t.shot('panel');
+      await t.key('DOWN', 'ENTER'); // Media playback
       t.expect((await t.text('info')).indexOf('Quality') >= 0, 'settings: quality row');
       t.expect((await t.text('info')).indexOf('Media Segment') >= 0, 'settings: media segments row');
-      await t.shot('panel');
-      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // lang, quality, transcode, subs, audio, segments
+      await t.shot('playback');
+      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // quality, transcode, audio, autonext, segments
       await t.waitFor('segment types picker', visible('pick'));
       await t.shot('segments');
-      await t.key('RETURN', 'RETURN');
+      await t.key('RETURN', 'RETURN', 'DOWN', 'ENTER', 'DOWN'); // sections -> Subtitles -> "Text size"
+      t.expect((await t.eval('return document.getElementById("inf-prev").style.visibility;')) === 'visible', 'settings: subtitle sample on the subtitles page');
+      await t.key('RIGHT');
+      t.expect((await t.eval('return SamsungMapleFin.subs.settings.subSize;')) === 'large', 'RIGHT on "Text size" -> Large (saved)');
+      t.expect((await t.eval('return document.getElementById("inf-prev").innerHTML;')).indexOf('sub-large') >= 0, 'the sample is drawn large at once');
+      await t.shot('subtitles');
+      await t.key('LEFT', 'RETURN', 'RETURN');
     },
   },
   {
@@ -142,14 +151,7 @@ export const TESTS = [
       await pause(4500);
       const at = await t.waitFor('playing at the chapter', 'var s = SamsungMapleFin.app.stack, d = s[s.length - 1].screen.describe(); var m = /^playing (\\d+)\\//.exec(d); return !!m && Math.abs(Number(m[1]) - 120) < 15 ? Number(m[1]) : false;', 15000);
       t.expect(Math.abs(at - 120) < 15, 'the chapter jump (backwards) plays from 2:00 (' + at + ' s)');
-      // Audio / Subtitles menu: text size Normal -> Large on the subtitle on screen
-      await t.key('TOOLS');
-      await t.waitFor('track menu', 'return document.getElementById("tm").style.visibility === "visible";');
-      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'RIGHT');
-      t.expect((await t.eval('return SamsungMapleFin.subs.settings.subSize;')) === 'large', 'RIGHT on "Text size" -> Large (saved)');
-      t.expect((await t.eval('return document.getElementById("p-subt").className;')).indexOf('sub-large') >= 0, 'the subtitle on screen is drawn large at once');
-      await t.shot('subtitle-large');
-      await t.key('LEFT', 'RETURN', 'STOP');
+      await t.key('STOP');
       await t.waitFor('back to details', 'var s = SamsungMapleFin.app.stack; return s[s.length - 1].screen.name !== "player";', 10000);
     },
   },
