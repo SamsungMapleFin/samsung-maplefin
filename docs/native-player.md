@@ -62,3 +62,20 @@ Rules in the app:
 
 With the server plugin, a seek stays in the running session (0.5.31) and never uses the native
 forward jump. On the TV (log of 2026-12-01), such a jump did not arrive within 3 s and was restarted anyway.
+
+## UI moves for comparison (`tvemu/research-ui.mjs`)
+
+Time from the key to the screen updates in the emulated Maple. qemu is not the TV's CPU, so compare
+moves with each other.
+
+| Move | Key handler JS | Paint after the key |
+|---|---|---|
+| Settings: open | 9 ms | +59..+156 ms (2 updates) |
+| Settings: into a section / back to the list | 6-8 ms | +51..+110 ms (1-2 updates) |
+| Settings: row up / down | 3 ms | +28 ms |
+| Drop-down: open / move / cancel | 1-7 ms | +33..+127 ms |
+| Subtitle size (sample redrawn) | 22-27 ms | +84..+94 ms |
+| Home: next row | 9 ms | +35 ms, hero backdrop at +811 ms (the 700 ms rest, by design) |
+
+The section transitions are a single paint, with no visible intermediate state, so no animation is
+needed there. The slow transition was the seek, which waits for the server and the native player.
