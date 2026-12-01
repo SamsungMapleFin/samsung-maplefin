@@ -25,12 +25,13 @@ done
 font() { # first existing file of the candidates
   for f in "$@"; do [ -f "$f" ] && { echo "$f"; return; }; done
   for f in "$@"; do n=$(basename "$f"); g=$(find /usr/share/fonts /nix/store -name "$n" 2>/dev/null | head -1); [ -n "$g" ] && { echo "$g"; return; }; done
-  echo "font not found: $*" >&2; exit 1
+  echo "font not found: $*" >&2; return 1
 }
 LIB=/usr/share/fonts/truetype/liberation
 SANS=$(font $LIB/LiberationSans-Regular.ttf)
 BOLD=$(font $LIB/LiberationSans-Bold.ttf)
-NARROW=$(font $LIB/LiberationSansNarrow-Regular.ttf)
+# (Ubuntu 24.04's fonts-liberation has no Narrow; the app only uses Arial: plain Sans is fine for arialN)
+NARROW=$(font $LIB/LiberationSansNarrow-Regular.ttf 2>/dev/null || echo "$SANS")
 MONO=$(font $LIB/LiberationMono-Regular.ttf)
 SERIF=$(font $LIB/LiberationSerif-Regular.ttf)
 DEJAVU=$(font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf)
