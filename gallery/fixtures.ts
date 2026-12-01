@@ -7,7 +7,7 @@
 // overviews written for the gallery
 const MOVIES = [
   ['m1', 'Big Buck Bunny', 2008, 10, 7.3, 'G', 'Animation', 'Comedy', 'A large and lovable rabbit enjoys a quiet day in the forest until three rodents decide to make it miserable. Time for a little revenge.'],
-  ['m2', 'Sintel', 2010, 15, 7.6, 'PG-13', 'Animation', 'Fantasy', 'A lonely young woman searches the wild lands for the baby dragon she once rescued and raised, and learns what the journey has cost her.'],
+  ['m2', 'Sintel', 2010, 15, 7.6, 'PG-13', 'Animation', 'Fantasy', 'A lonely young woman searches the wild lands for the baby dragon she once rescued and raised. Her path leads her through frozen mountains, a city of strangers and the lair of a fearsome guardian, and only at its end does she learn what the long journey has truly cost her. A story about loss, growing up and letting go, told in fifteen minutes.'],
   ['m3', 'Tears of Steel', 2012, 12, 6.0, 'PG-13', 'Sci-Fi', 'Action', 'In a future Amsterdam a group of scientists stages a desperate experiment to save the world from robots, and an old love story.'],
   ['m4', 'Elephants Dream', 2006, 11, 6.5, 'PG', 'Animation', 'Sci-Fi', 'Two strange characters explore a vast, surreal machine. One of them believes he built it; the other is not so sure.'],
   ['m5', 'Cosmos Laundromat', 2015, 12, 7.5, 'PG-13', 'Animation', 'Fantasy', 'On a desolate island a suicidal sheep meets a mysterious salesman who offers him the gift of a lifetime, or several.'],

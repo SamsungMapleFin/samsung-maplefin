@@ -10,7 +10,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { startFakeJellyfin } from './fake-jellyfin.mjs';
 
 
@@ -80,6 +80,102 @@ function bgraToPng(raw, w, h) {
   ihdr[8] = 8;
   ihdr[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+// ---------------- visual regression: a block "fingerprint" per screenshot ----------------
+// tvemu/golden/<shot>.json = mean luma of every 8x8 block (120x68 = 8160 bytes, base64). A layout change
+// (moved / clipped / missing text or boxes) changes many blocks; image noise changes few. The clock and the
+// top-left corner (Maple's focus box of the key anchor) are masked. --update-golden rewrites the files.
+const GOLDEN = HERE + 'golden/';
+const UPDATE_GOLDEN = args.indexOf('--update-golden') >= 0;
+const BLK = 8;
+const MASKS = [[840, 0, 960, 64], [0, 0, 24, 24]];
+const DIFF_LIMIT = 6; // blocks whose luma moved by more than DIFF_LUMA (noise: 0-1 block at 12)
+const DIFF_LUMA = 12;
+
+/** our own PNGs (bgraToPng: RGB, 8 bit, filter 0) -> RGB rows */
+function readPng(buf) {
+  let p = 8;
+  let w = 0;
+  let h = 0;
+  const idat = [];
+  while (p < buf.length) {
+    const len = buf.readUInt32BE(p);
+    const type = buf.toString('latin1', p + 4, p + 8);
+    if (type === 'IHDR') {
+      w = buf.readUInt32BE(p + 8);
+      h = buf.readUInt32BE(p + 12);
+    } else if (type === 'IDAT') idat.push(buf.subarray(p + 8, p + 8 + len));
+    p += 12 + len;
+  }
+  return { w, h, rows: inflateSync(Buffer.concat(idat)) };
+}
+
+function fingerprint(png) {
+  const { w, h, rows } = readPng(png);
+  const bw = Math.ceil(w / BLK);
+  const bh = Math.ceil(h / BLK);
+  const out = Buffer.alloc(bw * bh);
+  for (let by = 0; by < bh; by++) {
+    for (let bx = 0; bx < bw; bx++) {
+      let sum = 0;
+      let n = 0;
+      for (let y = by * BLK; y < Math.min(h, by * BLK + BLK); y++) {
+        const o = y * (w * 3 + 1) + 1;
+        for (let x = bx * BLK; x < Math.min(w, bx * BLK + BLK); x++) {
+          const i = o + x * 3;
+          sum += rows[i] * 0.299 + rows[i + 1] * 0.587 + rows[i + 2] * 0.114;
+          n++;
+        }
+      }
+      out[by * bw + bx] = Math.round(sum / n);
+    }
+  }
+  return { w: bw, h: bh, b: out };
+}
+
+function masked(bx, by) {
+  const x = bx * BLK;
+  const y = by * BLK;
+  return MASKS.some((m) => x + BLK > m[0] && x < m[2] && y + BLK > m[1] && y < m[3]);
+}
+
+/** compares a shot with its golden; returns '' (same / no golden yet) or a failure message */
+function checkGolden(name, file) {
+  const fp = fingerprint(readFileSync(file));
+  const gf = GOLDEN + name + '.json';
+  if (UPDATE_GOLDEN || !existsSync(gf)) {
+    if (UPDATE_GOLDEN) {
+      mkdirSync(GOLDEN, { recursive: true });
+      writeFileSync(gf, JSON.stringify({ w: fp.w, h: fp.h, b: fp.b.toString('base64') }) + '\n');
+    }
+    return '';
+  }
+  const g = JSON.parse(readFileSync(gf, 'utf8'));
+  const gb = Buffer.from(g.b, 'base64');
+  if (g.w !== fp.w || g.h !== fp.h) return name + ': size ' + fp.w + 'x' + fp.h + ' blocks, golden ' + g.w + 'x' + g.h;
+  const bad = [];
+  for (let by = 0; by < fp.h; by++) for (let bx = 0; bx < fp.w; bx++) {
+    if (masked(bx, by)) continue;
+    if (Math.abs(fp.b[by * fp.w + bx] - gb[by * fp.w + bx]) > DIFF_LUMA) bad.push([bx, by]);
+  }
+  if (bad.length <= DIFF_LIMIT) return '';
+  // the frame darkened, changed blocks in red: tvemu/out/diff/<name>.png
+  const { w, h, rows } = readPng(readFileSync(file));
+  const raw = Buffer.alloc(w * h * 4);
+  const hit = new Set(bad.map((b) => b[1] * fp.w + b[0]));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * (w * 3 + 1) + 1 + x * 3;
+    const o = (y * w + x) * 4;
+    const red = hit.has(Math.floor(y / BLK) * fp.w + Math.floor(x / BLK));
+    raw[o] = red ? 0 : rows[i + 2] >> 1;
+    raw[o + 1] = red ? 0 : rows[i + 1] >> 1;
+    raw[o + 2] = red ? 255 : rows[i] >> 1;
+    raw[o + 3] = 255;
+  }
+  mkdirSync(OUT + 'diff', { recursive: true });
+  writeFileSync(OUT + 'diff/' + name + '.png', bgraToPng(raw, w, h));
+  return name + ': ' + bad.length + ' blocks differ from the golden (tvemu/out/diff/' + name + '.png; --update-golden if intended)';
 }
 
 // ---------------- the emulated TV ----------------
@@ -276,14 +372,34 @@ function makeApi(test, results) {
      * nothing on screen: the newest frame is saved and the report says so.
      */
     async shot(name, quietMs = 700) {
+      // every image on the page loaded (or 5 s): what Maple draws next is the final picture
+      for (let i = 0; i < 25; i++) {
+        let done = true;
+        try {
+          done = await evalInPage('var im = document.getElementsByTagName("img"); for (var i = 0; i < im.length; i++) if (im[i].src && !im[i].complete) return false; return true;');
+        } catch (e) {
+          done = true;
+        }
+        if (done) break;
+        await pump(200);
+      }
       const t0 = Date.now();
       while (TV.lastFrameAt <= TV.lastActionAt && Date.now() - t0 < 6000) await pump(100);
       const repainted = TV.lastFrameAt > TV.lastActionAt;
-      while (repainted && Date.now() - TV.lastFrameAt < quietMs && Date.now() - t0 < 12000) await pump(100);
+      // the shim writes a frame only after the screen was quiet for 250 ms (and polls every 250 ms):
+      // a draw from just now can still be on its way. At least 1.2 s from here, then `quietMs` without a
+      // new frame: the newest frame is what the screen shows now (not the previous screen)
+      const t1 = Date.now();
+      while ((Date.now() - t1 < 1200 || Date.now() - TV.lastFrameAt < quietMs) && Date.now() - t0 < 15000) await pump(100);
       if (!TV.lastFrame) throw new Failure('no frame from Maple yet');
       const dst = OUT + 'shots/' + test.name + '-' + String(++shotN).padStart(2, '0') + '-' + name + '.png';
       cpSync(TV.lastFrame, dst);
       results.shots.push(dst.slice(APP.length) + (repainted ? '' : '  (no repaint after the last action)'));
+      // visual regression (fake server runs only: a real server's data changes)
+      if (!REAL && name !== 'FAILED') {
+        const bad = checkGolden(test.name + '-' + name, dst);
+        if (bad) results.golden.push(bad);
+      }
       return dst;
     },
   };
@@ -335,13 +451,14 @@ try {
   console.log('[tv] Maple up in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s (' + execFileSync('cat', [TVEMU + '/FIRMWARE']).toString().trim() + '), server ' + SERVER);
   for (const test of TESTS) {
     if (ONLY && ONLY.indexOf(test.name) < 0) continue;
-    const res = { name: test.name, checks: [], shots: [], error: '' };
+    const res = { name: test.name, checks: [], shots: [], golden: [], error: '' };
     const s0 = Date.now();
     const errsBefore = TV.js.filter((l) => l.indexOf('JSERROR') === 0).length;
     try {
       await test.run(makeApi(test, res), CTX);
       const errs = TV.js.filter((l) => l.indexOf('JSERROR') === 0).slice(errsBefore);
       if (errs.length) throw new Failure('Maple reported JS errors: ' + errs.join(' | '));
+      if (res.golden.length) throw new Failure('screen changed: ' + res.golden.join('; '));
     } catch (e) {
       res.error = e instanceof Failure ? e.message : String((e && e.stack) || e);
       try {

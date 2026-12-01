@@ -23,11 +23,14 @@ npm run build && npm run test:tv                                          # ~40 
   - Widget, Plugin and TVKeyValue stand-ins.
   - `EmuCtl.js`, the command channel: keys and checks are `c<N>.js` files picked up by a `<script>` poller, because a repeated `file://` XHR never completes in Maple.
 
+Visual regression: every screenshot of `tests.mjs` is compared with `golden/<test>-<shot>.json`, the mean luma of every 8x8 block (masks: the clock, the top-left corner). More than 6 blocks off by more than 12 fails the test and writes `out/diff/<shot>.png` (changed blocks in red). After an intended layout change, rerun with `--update-golden` and commit the new files. A screenshot is taken at least 1.2 s after the last action, once no new frame came for 0.7 s and every image is loaded: the shim writes a frame only after the screen was quiet for 250 ms, so an earlier shot could still show the previous screen.
+
 Found with it:
 - Maple's `XMLHttpRequest` never sends `DELETE` or `PUT`.
 - `curWidget` must not be touched outside the widget manager.
+- Changing only the class of an element whose text stays the same does not re-lay out the text (subtitle size): the text has to go in again.
 
-Not covered: video playback and the ImageViewer backdrop. The emulator has no such plugins, and a call on a missing plugin `<object>` blocks Maple's JS thread. The player logic is covered by the SpiderMonkey / libJs.so smoke scenario.
+The player runs on `page/EmuPlayer.js`, a stand-in for the player plugin: it fakes the time updates and shows the item's backdrop where the video would be. Covered: the OSD, Skip Intro, scenes, seeking, the Audio / Subtitles menu. Not covered: real video decoding and the ImageViewer backdrop. The emulator has no such plugins, and a call on a missing plugin `<object>` blocks Maple's JS thread. The player logic is covered by the SpiderMonkey / libJs.so smoke scenario.
 
 Screenshots for the README and the website, from the same real renderer:
 

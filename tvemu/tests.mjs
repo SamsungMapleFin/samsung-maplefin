@@ -7,6 +7,7 @@ const nav = (where) => 'SamsungMapleFin.cmd({ cmd: "navigate", text: ' + JSON.st
 const top = 'var s = SamsungMapleFin.app.stack, e = s[s.length - 1]; return e.screen.name + " " + (e.screen.describe ? e.screen.describe() : "");';
 const html = (id) => 'var e = document.getElementById(' + JSON.stringify(id) + '); return e ? e.innerHTML : "";';
 const visible = (id) => 'var e = document.getElementById(' + JSON.stringify(id) + '); return !!e && e.style.visibility === "visible";';
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const shown = (id) => 'var e = document.getElementById(' + JSON.stringify(id) + '); return !!e && e.style.display !== "none";';
 
 export const TESTS = [
@@ -113,6 +114,43 @@ export const TESTS = [
       await t.waitFor('segment types picker', visible('pick'));
       await t.shot('segments');
       await t.key('RETURN', 'RETURN');
+    },
+  },
+  {
+    name: 'player',
+    async run(t) {
+      const desc = 'var s = SamsungMapleFin.app.stack, e = s[s.length - 1]; return e.screen.name + " " + (e.screen.describe ? e.screen.describe() : "");';
+      const pos = async () => Number((/^player \w+ (\d+)\//.exec(await t.eval(desc)) || [0, -1])[1]);
+      // Sintel at 5:30: inside the fixture's intro (5:00-6:40) -> "Skip Intro"
+      await t.eval('SamsungMapleFin.cmd({ cmd: "playitem", text: "m2", start: 330 }); return true;');
+      await t.waitFor('playing', 'var s = SamsungMapleFin.app.stack, e = s[s.length - 1]; return e.screen.name === "player" && e.screen.describe().indexOf("playing") === 0;', 30000);
+      await t.waitFor('skip prompt', 'var e = document.getElementById("p-skip"); return e.style.visibility === "visible";', 10000);
+      t.expect((await t.text('p-skip')).indexOf('Skip Intro') >= 0, 'intro: "Skip Intro" prompt');
+      await t.shot('skip-intro');
+      await t.key('ENTER');
+      await t.waitFor('past the intro', 'var e = document.getElementById("p-skip"); var s = SamsungMapleFin.app.stack, d = s[s.length - 1].screen.describe(); var m = /^playing (\\d+)\\//.exec(d); return e.style.visibility === "hidden" && !!m && Number(m[1]) >= 400;', 15000);
+      t.expect((await pos()) >= 400, 'OK skipped to the end of the intro (6:40)');
+      // OSD -> buttons -> "Scenes" (opens on the current chapter, 5:00) -> UP: "The Dragon" (2:00, a backward jump)
+      await t.key('INFO', 'DOWN', 'RIGHT');
+      t.expect((await t.eval('return document.getElementById("pb1").className;')) === 'obf', 'OSD: "Scenes" button focused');
+      await t.key('ENTER');
+      await t.waitFor('scenes list', 'var e = document.getElementById("pick"); return e.style.visibility === "visible";');
+      t.expect((await t.text('pk-rows')).indexOf('The Dragon') >= 0, 'the chapters of the movie');
+      await t.shot('scenes');
+      await t.key('UP', 'ENTER');
+      // a backward jump restarts the stream (after the 3 s safety delay): playing again near 2:00
+      await pause(4500);
+      const at = await t.waitFor('playing at the chapter', 'var s = SamsungMapleFin.app.stack, d = s[s.length - 1].screen.describe(); var m = /^playing (\\d+)\\//.exec(d); return !!m && Math.abs(Number(m[1]) - 120) < 15 ? Number(m[1]) : false;', 15000);
+      t.expect(Math.abs(at - 120) < 15, 'the chapter jump (backwards) plays from 2:00 (' + at + ' s)');
+      // Audio / Subtitles menu: text size Normal -> Large on the subtitle on screen
+      await t.key('TOOLS');
+      await t.waitFor('track menu', 'return document.getElementById("tm").style.visibility === "visible";');
+      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'RIGHT');
+      t.expect((await t.eval('return SamsungMapleFin.subs.settings.subSize;')) === 'large', 'RIGHT on "Text size" -> Large (saved)');
+      t.expect((await t.eval('return document.getElementById("p-subt").className;')).indexOf('sub-large') >= 0, 'the subtitle on screen is drawn large at once');
+      await t.shot('subtitle-large');
+      await t.key('LEFT', 'RETURN', 'STOP');
+      await t.waitFor('back to details', 'var s = SamsungMapleFin.app.stack; return s[s.length - 1].screen.name !== "player";', 10000);
     },
   },
   {

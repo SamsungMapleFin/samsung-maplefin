@@ -266,8 +266,14 @@ function renderBusy(): void {
 /** subtitle box: bottom-anchored above the OSD when it is visible */
 function renderSub(): void {
   const html = cueHtml(P.cueIdx);
-  setClass(byId('p-subt'), subClass());
-  setHtml(byId('p-subt'), html);
+  const el = byId('p-subt');
+  const cls = subClass();
+  if (el && el.className !== cls) {
+    // Maple does not re-lay out unchanged text after a class change: the text goes in again
+    setClass(el, cls);
+    setHtml(el, '');
+  }
+  setHtml(el, html);
   move(byId('p-sub'), 60, P.osdVisible ? OY + 72 - 72 : OY + 222 - 72);
 }
 
