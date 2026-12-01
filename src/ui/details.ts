@@ -8,17 +8,18 @@ import { IMG } from '../config';
 //  - Series                  : watched (season) / favourite (series) buttons, season tabs + episode
 //    list (thumb, progress, watched) in pages of 3
 // Focus: buttons / tabs swap their class (two small boxes), episode rows / cards get the focus ring.
-import { backdropItemChanging, backdropOnPlane, fail, go, perfMark, toast, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
+import { backdropItemChanging, backdropOnPlane, fail, go, hideToast, perfMark, toast, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
 import { type Item, type UserData, api, backdropUrl, imageUrl, posterUrl } from '../jellyfin/api';
 import { FRESH_MS, cacheAge, cachedApi, itemKey, peekItem } from '../jellyfin/prefetch';
 import { log } from '../debug';
 import { type TrackSel, chooseTracks, find, saveChoice, shortLabel, streamsOf } from '../jellyfin/tracks';
 import type { Key } from '../platform/types';
 import { fmtRuntime, fmtTime, ticksToSec } from '../util';
-import { type CardSize, SMALL, THUMB, cardHtml, episodeCode } from './cards';
+import { type CardSize, SMALL, THUMB, episodeCode } from './cards';
 import { asset, bar, byId, disp, div, esc, line, move, photo, setClass, setHtml, setPage } from './dom';
 import { counterHide, counterShow, ringBox, ringHide, ringShow } from './focusring';
 import { textWidth } from './fontmetrics';
+import { stripHtml } from './rows';
 import { drawable } from './wgl4';
 import { Grid } from './grid';
 import { heroHtml } from './hero';
@@ -83,6 +84,10 @@ const D = {
   moreFor: '',
   moreKey: '',
   moreTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  /** "next episode in N" countdown (autoplay after an episode ended); 0 = none */
+  autoLeft: 0,
+  autoTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  autoWanted: false,
   seasons: new Grid<Item>({ cols: 5, rows: 1, cellW: TAB_STEP, cellH: 36 }),
   episodes: new Grid<Item>({ cols: 1, rows: 3, cellW: EP_W, cellH: EP_STEP }),
 };
@@ -524,9 +529,41 @@ function load(id: string): void {
       D.moreTimer = setTimeout(function () {
         if (gen === D.gen) loadMore(it);
       }, 800);
+      if (D.autoWanted) {
+        D.autoWanted = false;
+        startCountdown(it);
+      }
     }
     updateFocus();
   }, fail('details'));
+}
+
+// ---------------- next episode countdown ----------------
+
+const COUNTDOWN_SEC = 10;
+
+/** after an episode ended: "Next episode playing in N", OK plays now, any other key cancels */
+function startCountdown(it: Item): void {
+  D.autoLeft = COUNTDOWN_SEC + 1;
+  const gen = D.gen;
+  const tick = function (): void {
+    if (gen !== D.gen || !D.active || !D.autoLeft) return;
+    D.autoLeft--;
+    if (D.autoLeft <= 0) {
+      log('details', 'countdown over: playing ' + it.Name);
+      playItem(it.Id, startOf(it), it, D.sel || undefined);
+      return;
+    }
+    toast(t('nextEpisodeIn', D.autoLeft), 'info', 1500);
+    D.autoTimer = setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+function cancelCountdown(): void {
+  clearTimeout(D.autoTimer);
+  D.autoLeft = 0;
+  hideToast();
 }
 
 // ---------------- the "more" page ----------------
@@ -635,17 +672,9 @@ function renderMore(): void {
   const key = D.moreCur + ':' + r.grid.first + ':' + D.more.length;
   if (key === D.moreKey) return;
   D.moreKey = key;
-  const g = r.grid;
-  const range = g.range();
-  let h = div('t s19 b c1', 32, 4, 600, 24, esc(r.title));
-  for (let k = range[0]; k < range[1]; k++) h += cardHtml(g.items[k], 32 + (k - range[0]) * r.size.stepX, MORE_CARDS_Y, r.size, r.size.poster ? 2 : 2);
-  if (n) {
-    const py = MORE_CARDS_Y + r.size.h + 6 + 33 + 12;
-    const nr = n.grid.range();
-    h += div('t s17 b c2', 32, py, 600, 22, esc(n.title));
-    for (let k = nr[0]; k < nr[1] && py + 28 < 540 - MORE_Y; k++) h += cardHtml(n.grid.items[k], 32 + (k - nr[0]) * n.size.stepX, py + 28, n.size, 0);
-  }
-  setPage(byId('d-more'), h);
+  // every "more" row has 2 caption lines (cast: name + role, the rest: title + year / time)
+  const geom = { x0: 32, cardsY: MORE_CARDS_Y, height: 540 - MORE_Y };
+  setPage(byId('d-more'), stripHtml({ title: r.title, size: r.size, grid: r.grid, lines: 2 }, n ? { title: n.title, size: n.size, grid: n.grid, lines: 2 } : null, geom));
 }
 
 function moreKey(k: Key, it: Item): boolean {
@@ -743,6 +772,7 @@ export const detailsScreen: Screen = {
     D.active = true;
     ensureRoot();
     const id = p.id as string;
+    D.autoWanted = !restore && p.autoplay === true;
     if (restore && D.item && D.item.Id === id) {
       const it = D.item;
       setHeaderTitle(it.Type === 'Episode' ? ((it.SeriesName || '') + ' ' + episodeCode(it)).replace(/\s+$/, '') : '');
@@ -779,6 +809,7 @@ export const detailsScreen: Screen = {
   },
   leave() {
     D.active = false;
+    if (D.autoLeft) cancelCountdown();
     ringHide();
     counterHide();
     clearTimeout(D.seasonTimer);
@@ -786,6 +817,12 @@ export const detailsScreen: Screen = {
   key(k: Key) {
     const it = D.item;
     if (!it) return false;
+    if (D.autoLeft) {
+      // the countdown: OK plays at once, anything else just stops it
+      cancelCountdown();
+      if (k === 'enter' || k === 'play') playItem(it.Id, startOf(it), it, D.sel || undefined);
+      return true;
+    }
     const a = D.area;
     if (a === 'more') return moreKey(k, it);
     if (k === 'left' || k === 'right') {

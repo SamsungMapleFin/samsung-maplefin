@@ -102,9 +102,10 @@ function runSearch(): void {
   renderGrid();
   updateFocus();
   log('search', term);
-  api.search(term, 60).then((res) => {
+  // titles + collections, then people (their own endpoint; an old server without it: titles only)
+  Promise.all([api.search(term, 60), api.searchPeople(term, 12).then(undefined, () => ({ Items: [] as Item[], TotalRecordCount: 0 }))]).then((r) => {
     if (gen !== SR.gen || !SR.active) return;
-    const items = (res && res.Items) || [];
+    const items = ((r[0] && r[0].Items) || []).concat((r[1] && r[1].Items) || []);
     SR.grid.setItems(items);
     SR.status = items.length ? '' : t('searchEmpty', term);
     setText(byId('sr-status'), items.length ? t('searchResults') + ': "' + term + '"' : '');
@@ -183,6 +184,10 @@ export const searchScreen: Screen = {
       return true;
     }
     const it = g.current();
+    if (k === 'enter' && it && (it.Type === 'Person' || it.Type === 'BoxSet')) {
+      go('library', { view: { Id: it.Id, Name: it.Name, Type: it.Type } });
+      return true;
+    }
     if (k === 'enter' && it) {
       go('details', { id: it.Id });
       return true;

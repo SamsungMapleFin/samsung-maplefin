@@ -12,8 +12,8 @@ import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jelly
 import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
 import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, streamEnv } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
-import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subsFocus, subsUrl } from './subs';
-import { asset, byId, div, move, setHtml, setText, vis } from './dom';
+import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
+import { asset, byId, div, move, setClass, setHtml, setText, vis } from './dom';
 import { closeTracks, openTracks } from './trackmenu';
 import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { closePlayInfo, openPlayInfo } from './playinfo';
@@ -266,6 +266,7 @@ function renderBusy(): void {
 /** subtitle box: bottom-anchored above the OSD when it is visible */
 function renderSub(): void {
   const html = cueHtml(P.cueIdx);
+  setClass(byId('p-subt'), subClass());
   setHtml(byId('p-subt'), html);
   move(byId('p-sub'), 60, P.osdVisible ? OY + 72 - 72 : OY + 222 - 72);
 }
@@ -465,7 +466,7 @@ const events = {
       return;
     }
     log('player', 'ended at ' + Math.round(P.posSec));
-    endWatched();
+    endWatched(true);
   },
   onError(msg: string, code?: number) {
     if (P.state === 'idle' || P.state === 'error') return;
@@ -1026,7 +1027,7 @@ function skipSegment(i: number): void {
   if (!sg) return;
   if (P.durSec && sg.end >= P.durSec - 10) {
     log('segments', 'skip ' + sg.type + ' to the end: finished');
-    endWatched();
+    endWatched(true);
     return;
   }
   P.seekTarget = clamp(sg.end, 0, Math.max(0, P.durSec ? P.durSec - 5 : sg.end));
@@ -1490,7 +1491,7 @@ function checkJump(): void {
 
 function stopAndBack(): void {
   if (watchedEnough()) {
-    endWatched();
+    endWatched(false);
     return;
   }
   finish();
@@ -1532,14 +1533,16 @@ function watchedEnough(): boolean {
  * duration (the server marks it played, whatever its MaxResumePct) and, for an episode, show the
  * next one's details (Play focused) instead of going back
  */
-function endWatched(): void {
+/** played: true when the video ran to its end (or its end credits were skipped): with Settings ->
+ *  "Play next episode automatically" the next episode then starts after a countdown */
+function endWatched(played: boolean): void {
   log('play', 'watched (at ' + Math.round(P.posSec) + '/' + Math.round(P.durSec) + ' s)' + (P.nextId ? ' -> next episode' : ''));
   P.state = 'ended';
   if (P.durSec) P.posSec = P.durSec;
   const next = P.item && P.item.Type === 'Episode' ? P.nextId : '';
   if (P.item && P.item.SeriesId) cachedApi.forget(itemKey(P.item.SeriesId));
   finish();
-  if (next) replace('details', { id: next });
+  if (next) replace('details', { id: next, autoplay: played && settings.autoNext });
   else back();
 }
 
@@ -1708,4 +1711,5 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
 export function wirePlayer(): void {
   app.platform.player.setEvents(events);
   setSubsListener(onSubsProgress);
+  subsHooks.appearance = renderSub;
 }

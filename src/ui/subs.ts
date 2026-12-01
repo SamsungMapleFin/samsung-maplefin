@@ -316,6 +316,14 @@ export function loadSubs(url: string, startSec?: number): void {
   );
 }
 
+/** the subtitle box classes for the appearance settings (size, black box behind the text) */
+export function subClass(): string {
+  return 'sub sub-' + settings.subSize + (settings.subBox ? '' : ' subnb');
+}
+
+/** set by the player: repaint the current cue after an appearance change */
+export const subsHooks = { appearance: function (): void {} };
+
 export function subsDelay(): number {
   return SB.delay;
 }

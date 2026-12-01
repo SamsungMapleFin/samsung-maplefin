@@ -72,7 +72,9 @@ export function cardHtml(it: Item | undefined, x: number, y: number, s: CardSize
   if (it.Type === 'Search') inner = asset('tile-search', 0, 0, s.w, s.h);
   else {
     const url = cardImageUrl(it, s);
-    inner = url ? photo(url, 0, 0) : div('s13 c2', 8, 10, s.w - 16, s.h - 20, clampHtml(it.Name, s.w - 16, 13, 4));
+    const lib = !url && !s.poster && (it.Type === 'CollectionFolder' || it.Type === 'UserView');
+    // a library without an image of its own (e.g. Playlists): a generic tile, the name is the caption
+    inner = url ? photo(url, 0, 0) : lib ? asset('tile-lib', 0, 0, s.w, s.h) : div('s13 c2', 8, 10, s.w - 16, s.h - 20, clampHtml(it.Name, s.w - 16, 13, 4));
     inner += asset('m-' + s.k, 0, 0, s.w, s.h) + badges(it, s.w, s.h);
   }
   let html = div('ph', x, y, s.w, s.h, inner, 'overflow:hidden');

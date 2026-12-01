@@ -18,9 +18,11 @@ const PY = 5;
 const SET_Y = 162;
 const PANEL_H = 530;
 
-const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, logoutArmed: 0, uiGen: -1 };
+const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, first: 0, logoutArmed: 0, uiGen: -1 };
 
-const ITEMS = ['lang', 'quality', 'transcode', 'subs', 'segments', 'iv', 'mode', 'server', 'logs', 'logout'];
+const ITEMS = ['lang', 'quality', 'transcode', 'subs', 'audio', 'segments', 'autonext', 'iv', 'mode', 'server', 'logs', 'logout'];
+/** rows visible at once (the list scrolls by one row when the focus leaves them) */
+const VISIBLE = 10;
 
 export function infoOpen(): boolean {
   return I.open;
@@ -43,6 +45,8 @@ function label(id: string): string {
   if (id === 'mode') return modeText();
   if (id === 'subs') return t('burnSubtitles') + ': ' + (settings.subMethod === 'text' ? t('no') : settings.subMethod === 'auto' ? t('auto') : t('yes'));
   if (id === 'segments') return t('segActions');
+  if (id === 'audio') return t('audioChannels') + ': ' + (settings.audio51 ? '5.1 (AC3)' : '2.0');
+  if (id === 'autonext') return t('autoNext') + ': ' + yesNo(settings.autoNext);
   if (id === 'quality') return t('quality') + ': ' + bitrateText(settings.maxBitrateMbps);
   if (id === 'transcode') return t('transcoding') + ': ' + yesNo(settings.videoTranscode);
   if (id === 'iv') return t('backdrops') + ': ' + yesNo(config.useImageViewer);
@@ -94,11 +98,21 @@ function render(): void {
     h += div('t s14 c2', 40, 64 + i * 22, 180, 20, esc(rows[i][0])) + div('t s14 c1', 220, 64 + i * 22, 380, 20, esc(rows[i][1]));
   }
   h += div('line', 40, SET_Y - 8, 560, 1, '');
-  for (let j = 0; j < ITEMS.length; j++) {
-    h += '<div id="inf' + j + '" class="' + (j === I.idx ? 'srowf' : 'srow') + '" style="left:40px;top:' + (SET_Y + j * 36) + 'px;width:560px;height:36px">' +
+  h += '<div id="inf-rows" style="left:40px;top:' + SET_Y + 'px;width:560px;height:' + VISIBLE * 36 + 'px"></div>';
+  h += '<div id="inf-pos" class="t r s13 c2" style="left:440px;top:32px;width:160px;height:18px"></div>';
+  setHtml(I.root, h);
+  renderRows();
+}
+
+/** the visible window of setting rows (+ "n / total", arrows when there is more) */
+function renderRows(): void {
+  let h = '';
+  for (let j = I.first; j < Math.min(ITEMS.length, I.first + VISIBLE); j++) {
+    h += '<div id="inf' + j + '" class="' + (j === I.idx ? 'srowf' : 'srow') + '" style="left:0px;top:' + (j - I.first) * 36 + 'px;width:560px;height:36px">' +
       '<div class="t" style="left:16px;top:0px;width:530px;height:36px">' + esc(label(ITEMS[j])) + '</div></div>';
   }
-  setHtml(I.root, h);
+  setHtml(byId('inf-rows'), h);
+  setHtml(byId('inf-pos'), (I.first > 0 ? '\u25b2 ' : '') + (I.idx + 1) + ' / ' + ITEMS.length + (I.first + VISIBLE < ITEMS.length ? ' \u25bc' : ''));
 }
 
 function setRow(j: number): void {
@@ -113,6 +127,7 @@ export function toggleInfo(): void {
   I.open = !I.open;
   if (I.open) {
     I.idx = 0;
+    I.first = 0;
     I.logoutArmed = 0;
     render();
   }
@@ -131,6 +146,20 @@ function persistFlag(k: string, v: boolean): void {
   setStore('flags', JSON.stringify(o));
 }
 
+const ACCENTED = '\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u0105\u00e7\u0107\u010d\u00e8\u00e9\u00ea\u00eb\u0119\u011b\u00ec\u00ed\u00ee\u00ef\u0142\u00f1\u0144\u00f2\u00f3\u00f4\u00f5\u00f6\u00f8\u0159\u015b\u0161\u00f9\u00fa\u00fb\u00fc\u016f\u00fd\u017a\u017c\u017e';
+const PLAIN = 'aaaaaaaccceeeeeeiiiilnnoooooorssuuuuuyzzz';
+
+/** sort key: lower case, common Latin accents dropped (no String.normalize in ES3) */
+function foldKey(s: string): string {
+  const l = s.toLowerCase();
+  let out = '';
+  for (let i = 0; i < l.length; i++) {
+    const k = ACCENTED.indexOf(l.charAt(i));
+    out += k >= 0 ? PLAIN.charAt(k) : l.charAt(i);
+  }
+  return out;
+}
+
 /** language picker: Auto (detected) + every shipped language by its native name */
 function pickLanguage(): void {
   const items: PickItem[] = [{ label: t('auto') + ' (' + langName(settings.langAuto) + ')', value: 'auto' }, { label: 'English', value: 'en' }];
@@ -140,10 +169,10 @@ function pickLanguage(): void {
     // scripts the TV font cannot draw: listed, but they fall back to English
     named.push({ label: langName(LANGS[i]) + (g !== undefined && g < 90 ? '  (English)' : ''), value: LANGS[i] });
   }
-  // case-insensitive ("isiZulu" with the I's); accented initials still sort after Z (no locale tables)
+  // case- and accent-insensitive ("isiZulu", "Íslenska" with the I's)
   named.sort((a, b) => {
-    const x = a.label.toLowerCase();
-    const y = b.label.toLowerCase();
+    const x = foldKey(a.label);
+    const y = foldKey(b.label);
     return x < y ? -1 : x > y ? 1 : 0;
   });
   openPicker(t('displayLanguage'), items.concat(named), settings.lang, function (v: string) {
@@ -227,6 +256,14 @@ function activate(): void {
     settings.streamMode = STREAM_PREFS[(i + 1) % STREAM_PREFS.length];
     saveSettings();
     log('settings', 'streamMode=' + settings.streamMode + ' (active ' + activeMode() + ')');
+  } else if (id === 'audio') {
+    settings.audio51 = !settings.audio51;
+    saveSettings();
+    log('settings', 'audio51=' + settings.audio51 + ' (next playback start)');
+  } else if (id === 'autonext') {
+    settings.autoNext = !settings.autoNext;
+    saveSettings();
+    log('settings', 'autoNext=' + settings.autoNext);
   } else if (id === 'transcode') {
     settings.videoTranscode = !settings.videoTranscode;
     saveSettings();
@@ -260,14 +297,20 @@ export function infoKey(k: Key): boolean {
       const o = I.idx;
       I.idx = n;
       if (I.logoutArmed) I.logoutArmed = 0;
-      setRow(o);
-      setRow(n);
+      if (n < I.first || n >= I.first + VISIBLE) {
+        I.first = n < I.first ? n : n - VISIBLE + 1;
+        renderRows();
+      } else {
+        setRow(o);
+        setRow(n);
+        setHtml(byId('inf-pos'), (I.first > 0 ? '\u25b2 ' : '') + (I.idx + 1) + ' / ' + ITEMS.length + (I.first + VISIBLE < ITEMS.length ? ' \u25bc' : ''));
+      }
     }
   } else if (k === 'enter') activate();
   else if (k === 'yellow') {
-    const o = I.idx;
     I.idx = 0;
-    setRow(o);
+    I.first = 0;
+    renderRows();
     activate();
   } else if (k === 'blue' || k === 'back' || k === 'info' || k === 'exit') toggleInfo();
   return true;

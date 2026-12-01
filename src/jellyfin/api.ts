@@ -369,13 +369,17 @@ export const api = {
         qs({
           userId: settings.userId,
           searchTerm: term,
-          IncludeItemTypes: 'Movie,Series,Episode',
+          IncludeItemTypes: 'Movie,Series,Episode,BoxSet',
           Recursive: true,
           limit: limit,
           fields: 'PrimaryImageAspectRatio,ProductionYear',
           enableTotalRecordCount: true,
         }),
     );
+  },
+  /** people (cast and crew) by name: search results open their filmography */
+  searchPeople(term: string, limit: number): Promise<ItemsResult> {
+    return call('GET', '/Persons' + qs({ userId: settings.userId, searchTerm: term, limit: limit, enableImageTypes: 'Primary' }));
   },
   /** the episode after episodeId in the series (across seasons), null at the end */
   nextEpisode(seriesId: string, episodeId: string): Promise<Item | null> {

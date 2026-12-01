@@ -89,6 +89,10 @@
 /* subtitles: solid black box behind the text (no text-shadow on Maple) */
 .sub { text-align: center; font-size: 24px; line-height: 32px; font-weight: bold; color: #ffffff; }
 .sub span { background-color: #000000; padding: 0px 8px; }
+.sub-small { font-size: 20px; line-height: 27px; }
+.sub-large { font-size: 30px; line-height: 38px; }
+.sub-xlarge { font-size: 36px; line-height: 44px; }
+.subnb span { background-color: transparent; }
 
 /* native IME input (Samsung): plain solid field, placed over the app's field */
 .imein { position: absolute; z-index: 50; visibility: hidden; background-color: #22222a; color: #f2f2f5; border: 0px; font-family: Arial; font-size: 18px; padding: 0px 12px; }

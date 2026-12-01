@@ -9,11 +9,12 @@ import { config } from '../config';
 import { type Item, api, backdropUrl } from '../jellyfin/api';
 import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
-import { SMALL, THUMB, type CardSize, cardHtml, cardTitle } from './cards';
-import { byId, div, esc, setHtml, setPage } from './dom';
+import { SMALL, THUMB, type CardSize, cardTitle } from './cards';
+import { byId, esc, setHtml, setPage } from './dom';
 import { textWidth } from './fontmetrics';
 import { counterHide, counterShow, ringHide, ringShow } from './focusring';
 import { Grid } from './grid';
+import { type StripGeom, type StripRow, stripHtml } from './rows';
 import { heroHtml } from './hero';
 import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { toggleInfo } from './info';
@@ -91,10 +92,12 @@ function ensureRoot(): HTMLElement {
   return r;
 }
 
-/** y of the peek (next row) inside the strip, below the current row's cards + captions */
-function peekY(r: Row): number {
+const GEOM: StripGeom = { x0: X0, cardsY: CARDS_Y, height: STRIP_H };
+
+/** a Home row as a strip row (posters: 1 caption line, thumbs: 2) */
+function stripRow(r: Row): StripRow {
   const s = rowSize(r);
-  return CARDS_Y + s.h + (s.poster ? 6 + 17 : 6 + 33) + 12;
+  return { title: r.title, size: s, grid: r.grid, lines: s.poster ? 1 : 2 };
 }
 
 /**
@@ -111,19 +114,7 @@ function buildStrip(): void {
   if (key === H.stripKey) return;
   H.stripKey = key;
   const t0 = new Date().getTime();
-  const s = rowSize(r);
-  const g = r.grid;
-  const range = g.range();
-  let h = div('t s19 b c1', X0, 4, 600, 24, esc(r.title));
-  for (let k = range[0]; k < range[1]; k++) h += cardHtml(g.items[k], X0 + (k - range[0]) * s.stepX, CARDS_Y, s, s.poster ? 1 : 2);
-  if (n) {
-    const py = peekY(r);
-    const ns = rowSize(n);
-    const nr = n.grid.range();
-    h += div('t s17 b c2', X0, py, 600, 22, esc(n.title));
-    for (let k = nr[0]; k < nr[1] && py + 28 < STRIP_H; k++) h += cardHtml(n.grid.items[k], X0 + (k - nr[0]) * ns.stepX, py + 28, ns, 0);
-  }
-  setPage(byId('h-rows'), h);
+  setPage(byId('h-rows'), stripHtml(stripRow(r), n ? stripRow(n) : null, GEOM));
   setHtml(byId('h-msg'), '');
   perfMark('home strip', t0);
 }

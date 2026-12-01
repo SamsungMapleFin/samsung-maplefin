@@ -28,7 +28,17 @@ export interface Settings {
   segmentActions: { [type: string]: SegmentAction };
   /** quality limit for streaming (Mb/s); 0 = build default (config.maxStreamingBitrate) */
   maxBitrateMbps: number;
+  /** subtitle text size / black box behind the text (player: Audio / Subtitles menu) */
+  subSize: SubSize;
+  subBox: boolean;
+  /** an episode that played to its end starts the next one after a countdown */
+  autoNext: boolean;
+  /** native HLS (server plugin): AC3 5.1 instead of AAC stereo; the TV downmixes */
+  audio51: boolean;
 }
+
+export type SubSize = 'small' | 'normal' | 'large' | 'xlarge';
+export const SUB_SIZES: SubSize[] = ['small', 'normal', 'large', 'xlarge'];
 
 /** quality choices (Mb/s); 0 = default */
 export const BITRATES = [0, 15, 10, 8, 6, 4, 3, 2];
@@ -60,6 +70,10 @@ export const settings: Settings = {
   pluginHint: false,
   // like Jellyfin for Android TV: commercials skipped, everything else asks
   maxBitrateMbps: 0,
+  subSize: 'normal',
+  subBox: true,
+  autoNext: false,
+  audio51: false,
   segmentActions: { Intro: 'AskToSkip', Recap: 'AskToSkip', Commercial: 'Skip', Preview: 'AskToSkip', Outro: 'AskToSkip' },
 };
 
@@ -85,6 +99,10 @@ export function loadSettings(storage: Storage): void {
   if (o.pluginHint === true) settings.pluginHint = true;
   if (o.servers && typeof (o.servers as string[]).length === 'number') settings.servers = (o.servers as string[]).slice(0, 8);
   if (typeof o.subMethod === 'string' && SUB_METHODS.indexOf(o.subMethod as SubMethod) >= 0) settings.subMethod = o.subMethod as SubMethod;
+  if (typeof o.subSize === 'string' && SUB_SIZES.indexOf(o.subSize as SubSize) >= 0) settings.subSize = o.subSize as SubSize;
+  if (typeof o.subBox === 'boolean') settings.subBox = o.subBox;
+  if (typeof o.autoNext === 'boolean') settings.autoNext = o.autoNext;
+  if (typeof o.audio51 === 'boolean') settings.audio51 = o.audio51;
   if (typeof o.maxBitrateMbps === 'number' && BITRATES.indexOf(o.maxBitrateMbps) >= 0) settings.maxBitrateMbps = o.maxBitrateMbps;
   const sa = o.segmentActions as { [k: string]: unknown } | undefined;
   if (sa && typeof sa === 'object') {

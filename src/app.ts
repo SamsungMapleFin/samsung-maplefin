@@ -240,7 +240,7 @@ export function toast(msg: string, kind?: 'error' | 'info', ms?: number): void {
   app.toastTimer = setTimeout(hideToast, ms || 4000);
 }
 
-function hideToast(): void {
+export function hideToast(): void {
   vis(byId('toast'), false);
 }
 

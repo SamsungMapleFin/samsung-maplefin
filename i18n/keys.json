@@ -109,5 +109,18 @@
   "director": "Director",
   "writer": "Writer",
   "guestStar": "GuestStar",
-  "resume": "ButtonResume"
+  "resume": "ButtonResume",
+  "audioChannels": "LabelAudioChannels",
+  "autoNext": "PlayNextEpisodeAutomatically",
+  "nextEpisodeIn": "HeaderNextEpisodePlayingInValue",
+  "subAppearance": "HeaderSubtitleAppearance",
+  "textSize": "LabelTextSize",
+  "textBackground": "LabelTextBackgroundColor",
+  "sizeSmall": "Small",
+  "sizeNormal": "Normal",
+  "sizeLarge": "Large",
+  "sizeXLarge": "ExtraLarge",
+  "none": "None",
+  "default": "Default",
+  "people": "People"
 }

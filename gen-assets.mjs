@@ -309,6 +309,15 @@ render('tile-search', 208, 117, (x, y) => {
   const t = (x / 208) * 0.6 + (y / 117) * 0.4;
   return [...blend(blend(A1, A2, t), BG, 0.55), 1];
 });
+// a library without its own image (playlists, collections ...): the same tile with a list mark
+render('tile-lib', 208, 117, (x, y) => {
+  const cx = 104, cy = 54;
+  const bars = x > cx - 26 && x < cx + 26 && [cy - 16, cy, cy + 16].some((b) => Math.abs(y - b) < 3.5);
+  const dots = [cy - 16, cy, cy + 16].some((b) => Math.hypot(x - (cx - 36), y - b) < 4.5);
+  if (bars || dots) return [...WHITE, 1];
+  const t = (x / 208) * 0.6 + (y / 117) * 0.4;
+  return [...blend(blend(A2, A1, t), BG, 0.55), 1];
+});
 // logo mark (SamsungMapleFin): a maple leaf in the accent gradient (28-unit outline)
 const LEAF = [[14, 1], [16.5, 7], [21, 5], [19.5, 11], [26, 10], [23, 15], [27, 17], [19, 20], [20, 23], [15, 21], [15, 27], [13, 27], [13, 21], [8, 23], [9, 20], [1, 17], [5, 15], [2, 10], [8.5, 11], [7, 5], [11.5, 7]];
 // brand tile (brand/logo.svg): plain opaque SQUARE, vertical #1a1a24 -> #0b0b10, leaf in the

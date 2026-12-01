@@ -8,10 +8,11 @@ import type { Key } from '../platform/types';
 import { byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 import { Grid } from './grid';
 import { t } from '../i18n';
-import { setSubsDelay, subsDelay } from './subs';
+import { setSubsDelay, subsDelay, subsHooks } from './subs';
+import { SUB_SIZES, saveSettings, settings } from '../settings';
 
 interface Entry {
-  kind: 'hdr' | 'audio' | 'sub' | 'delay';
+  kind: 'hdr' | 'audio' | 'sub' | 'delay' | 'subsize' | 'subbox';
   index: number;
   label: string;
 }
@@ -52,12 +53,32 @@ function delayLabel(): string {
   return t('subtitleOffset') + ':  \u2190 ' + (d > 0 ? '+' : '') + d.toFixed(1) + ' s \u2192';
 }
 
+function sizeName(): string {
+  switch (settings.subSize) {
+    case 'small':
+      return t('sizeSmall');
+    case 'large':
+      return t('sizeLarge');
+    case 'xlarge':
+      return t('sizeXLarge');
+    default:
+      return t('sizeNormal');
+  }
+}
+
+/** "Label:  <- value ->" rows changed with LEFT / RIGHT */
+function stepLabel(e: Entry): string {
+  if (e.kind === 'delay') return delayLabel();
+  if (e.kind === 'subsize') return t('textSize') + ':  \u2190 ' + sizeName() + ' \u2192';
+  return t('textBackground') + ':  \u2190 ' + (settings.subBox ? t('default') : t('none')) + ' \u2192';
+}
+
 function isOn(e: Entry): boolean {
   return (e.kind === 'audio' && e.index === TM.sel.audio) || (e.kind === 'sub' && e.index === TM.sel.sub);
 }
 
 function rowInner(e: Entry, f: boolean): string {
-  const label = e.kind === 'delay' ? delayLabel() : e.label;
+  const label = e.kind === 'delay' || e.kind === 'subsize' || e.kind === 'subbox' ? stepLabel(e) : e.label;
   return (
     '<div class="t" style="left:14px;top:0px;width:310px;height:34px">' + esc(label) + '</div>' +
     (isOn(e) ? '<img src="' + IMG.b + 'i-check-' + (f ? 'd' : 'l') + '.png" width="20" height="20" style="left:340px;top:7px">' : '')
@@ -105,7 +126,12 @@ export function openTracks(ms: MediaSource | undefined, sel: TrackSel, withDelay
   for (let j = 0; j < subs.length; j++) {
     items.push({ kind: 'sub', index: subs[j].Index, label: trackLabel(subs[j]) + (isTextSub(subs[j]) ? '' : ' (' + t('transcoding') + ')') });
   }
-  if (withDelay) items.push({ kind: 'delay', index: 0, label: '' });
+  if (withDelay) {
+    items.push({ kind: 'delay', index: 0, label: '' });
+    items.push({ kind: 'hdr', index: 0, label: t('subAppearance').toUpperCase() });
+    items.push({ kind: 'subsize', index: 0, label: '' });
+    items.push({ kind: 'subbox', index: 0, label: '' });
+  }
   TM.sel = { audio: sel.audio, sub: sel.sub };
   TM.onPick = onPick;
   TM.open = true;
@@ -150,6 +176,14 @@ export function tracksKey(k: Key): boolean {
   else if ((k === 'left' || k === 'right') && e && e.kind === 'delay') {
     setSubsDelay(subsDelay() + (k === 'left' ? -0.5 : 0.5));
     setRow(g.index, true);
+  } else if ((k === 'left' || k === 'right') && e && (e.kind === 'subsize' || e.kind === 'subbox')) {
+    if (e.kind === 'subsize') {
+      const i = SUB_SIZES.indexOf(settings.subSize) + (k === 'left' ? -1 : 1);
+      settings.subSize = SUB_SIZES[Math.max(0, Math.min(SUB_SIZES.length - 1, i))];
+    } else settings.subBox = !settings.subBox;
+    saveSettings();
+    setRow(g.index, true);
+    subsHooks.appearance(); // the cue on screen shows the change at once
   } else if (k === 'enter' && e && (e.kind === 'audio' || e.kind === 'sub')) {
     const cb = TM.onPick;
     closeTracks();

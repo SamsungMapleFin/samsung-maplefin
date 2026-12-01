@@ -193,10 +193,19 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     if (!getParam(p, 'PlaySessionId')) p = setParam(p, 'PlaySessionId', pi.PlaySessionId);
     if (!getParam(p, 'DeviceId')) p = setParam(p, 'DeviceId', settings.deviceId);
     p = setParam(p, 'VideoCodec', 'h264');
-    p = setParam(p, 'AudioCodec', 'aac');
-    p = setParam(p, 'TranscodingMaxAudioChannels', 2);
-    if (getParam(p, 'aac-audiochannels')) p = setParam(p, 'aac-audiochannels', 2);
-    if (getParam(p, 'AudioBitrate')) p = setParam(p, 'AudioBitrate', 192000);
+    if (settings.audio51) {
+      // Settings -> Audio channels 5.1: AC3 (copied when the source is AC3), the TV's Dolby decoder
+      // downmixes (dialnorm / DRC) instead of the server's plain stereo downmix
+      p = setParam(p, 'AudioCodec', 'ac3');
+      p = setParam(p, 'TranscodingMaxAudioChannels', 6);
+      if (getParam(p, 'aac-audiochannels')) p = p.replace(/([?&])aac-audiochannels=[^&]*&?/i, '$1').replace(/[?&]$/, '');
+      if (getParam(p, 'AudioBitrate')) p = setParam(p, 'AudioBitrate', 448000);
+    } else {
+      p = setParam(p, 'AudioCodec', 'aac');
+      p = setParam(p, 'TranscodingMaxAudioChannels', 2);
+      if (getParam(p, 'aac-audiochannels')) p = setParam(p, 'aac-audiochannels', 2);
+      if (getParam(p, 'AudioBitrate')) p = setParam(p, 'AudioBitrate', 192000);
+    }
     p = setParam(p, 'SegmentContainer', 'ts');
     p = setParam(p, 'SegmentLength', config.pluginSegmentLength);
     p = setParam(p, 'MinSegments', 1);

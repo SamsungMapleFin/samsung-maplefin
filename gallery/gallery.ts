@@ -47,7 +47,7 @@ const STATES: { [name: string]: { login: boolean; steps: Step[] } } = {
   'details-series-buttons': { login: true, steps: [[200, nav('details:s1')] as Step].concat(keys('up')) },
   'player-skip-intro': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 330 })], [1500, () => {}]] },
   'player-scenes': { login: true, steps: [[200, () => debugCommand({ cmd: 'playitem', text: 'm2', start: 30 })], [900, k('info')], [200, k('down')], [200, k('right')], [200, k('enter')]] },
-  'settings-segments': { login: true, steps: [[300, k('blue')]].concat(keys('down', 'down', 'down', 'down', 'enter')) as Step[] },
+  'settings-segments': { login: true, steps: [[300, k('blue')]].concat(keys('down', 'down', 'down', 'down', 'down', 'enter')) as Step[] },
   library: { login: true, steps: [[200, () => go('library', { view: MOVIES_VIEW })]] },
   'library-page-2': { login: true, steps: [[200, () => go('library', { view: MOVIES_VIEW })] as Step].concat(keys('down')) },
   'details-movie': { login: true, steps: [[200, nav('details:m2')]] },

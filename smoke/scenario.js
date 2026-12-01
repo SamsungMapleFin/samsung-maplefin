@@ -236,7 +236,8 @@ __drain();
 check(__ime && __ime.id === 'jcime-t' && __ime.enter && __els['jcime-t'].style.visibility === 'visible', 'native IME started on the search field');
 __ime.enter('film');
 __drain();
-check(__http.join('\n').indexOf('searchTerm=film&IncludeItemTypes=Movie%2CSeries%2CEpisode&Recursive=true') >= 0, 'search request: ' + __http[__http.length - 1]);
+check(__http.join('\n').indexOf('searchTerm=film&IncludeItemTypes=Movie%2CSeries%2CEpisode%2CBoxSet&Recursive=true') >= 0, 'search request (titles + collections): ' + __http[__http.length - 1]);
+check(__http.join('\n').indexOf('/Persons?userId=u1&searchTerm=film') >= 0, 'search request (people)');
 check(__html('sr-grid').indexOf('Filmowy odcinek') < 0 && __html('sr-grid').indexOf('Serial') >= 0 && srcs().indexOf('/Items/s1/Images/Primary?fillWidth=100&fillHeight=150') >= 0, 'search results grid (episode -> series poster 100x150): ' + __html('sr-grid').substring(0, 160));
 check(desc().indexOf('area=results results=2') >= 0, 'focus moves to the results: ' + desc());
 key(29443);
@@ -266,8 +267,8 @@ key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
 check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + JellyCast.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
-check(__html('info').indexOf('Transkodowanie: Tak') >= 0, 'settings: video transcoding on by default: ' + __html('info').substring(0, 0));
-check(__html('info').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
+check(__html('inf-rows').indexOf('Transkodowanie: Tak') >= 0, 'settings: video transcoding on by default: ' + __html('info').substring(0, 0));
+check(__html('inf-rows').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
 key(29461); key(29461); key(29443);
 check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
 key(29443);
@@ -543,5 +544,24 @@ check(top() === 'details' && desc().indexOf('e6') >= 0, 'stop in the end credits
 check(__http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0, 'stop reported (full position -> the server marks it watched)');
 key(RETURN);
 check(top() === 'details' && desc().indexOf('e5') >= 0, 'RETURN from the next episode -> where the player came from');
+
+// Settings -> "Play next episode automatically": an episode that played to its end opens the next one's
+// details with a countdown; RETURN cancels it (nothing plays)
+JellyCast.subs.settings.autoNext = true;
+JellyCast.cmd({ cmd: 'playitem', text: 'e5' });
+__drain();
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
+JellyCast.key({ keyCode: 14 }); JellyCast.key({ keyCode: 29443 }); // "9" = 90 % (segment 9), OK
+__drainTo(100);
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(5000);
+__calls = [];
+JCPlayer.OnRenderingComplete(); // the last segment ended
+__drainTo(100);
+check(top() === 'details' && desc().indexOf('e6') >= 0 && __vis('toast') === 'visible' && __html('toast-msg').indexOf('Nast') === 0, 'auto next: the ended episode opens the next one with a countdown: ' + desc() + ' / ' + __html('toast-msg'));
+__http = [];
+JellyCast.key({ keyCode: 88 });
+__drain();
+check(top() === 'details' && __vis('toast') === 'hidden' && __http.join('\n').indexOf('/Items/e6/PlaybackInfo') < 0, 'RETURN cancels the countdown: nothing plays');
+JellyCast.subs.settings.autoNext = false;
 
 if (__fail) print('FAILED ' + __fail); else print('OK');

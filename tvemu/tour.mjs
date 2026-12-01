@@ -228,7 +228,7 @@ export const TESTS = [
       await t.key('RETURN', 'DOWN', 'ENTER');
       await t.waitFor('quality picker', visible('pick'));
       await t.shot('quality-picker');
-      await t.key('RETURN', 'DOWN', 'DOWN', 'DOWN', 'ENTER');
+      await t.key('RETURN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // quality -> segments (past audio)
       await t.waitFor('segments picker', visible('pick'));
       await t.shot('segment-types');
       await t.key('ENTER');
