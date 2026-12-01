@@ -1,4 +1,4 @@
-/* JellyCast 0.5.0 (DOM renderer). CSS 2.1 only - Maple 5.1 (2010 Samsung TV):
+/* SamsungMapleFin DOM renderer. CSS 2.1 only - Maple 5.1 (2010 Samsung TV):
    no rgba backgrounds (render near-white), radius, shadow, transform, transition, background-size,
    flex/grid, calc. Rounded shapes, gradients and glows are PNGs (gen-assets.mjs) at their exact size.
    Everything inside #app is absolutely positioned with a fixed size (no reflow). */
@@ -82,6 +82,13 @@
 /* side menu rows 372x34 */
 .mrow { text-overflow: ellipsis; color: #d0d0da; font-size: 15px; line-height: 34px; white-space: nowrap; }
 .mrowf { text-overflow: ellipsis; background-image: url(img/row-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 15px; line-height: 34px; font-weight: bold; white-space: nowrap; }
+/* pill sized by its text (a table shrinks to fit; no border-radius on Maple): the round ends are the
+   two ends of busy.png (260x52), the middle its fill + border colours */
+.pill td { padding: 0px; height: 52px; }
+.pill td.pl { width: 26px; background-image: url(img/busy.png); background-repeat: no-repeat; background-position: 0px 0px; }
+.pill td.pr { width: 26px; background-image: url(img/busy.png); background-repeat: no-repeat; background-position: -234px 0px; }
+.pill td.pm { height: 50px; background-color: #15151d; border-top: 1px solid #4a4a5c; border-bottom: 1px solid #4a4a5c; white-space: nowrap; text-align: center; }
+
 /* settings drop-down box (solid, CSS 2.1: no radius) */
 .ddbox { background-color: #262633; border: 1px solid #4a4a5e; }
 

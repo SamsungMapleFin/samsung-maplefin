@@ -1,8 +1,8 @@
 // Boot + drive the real bundle on SpiderMonkey 1.6 (ES3 only!).
 var __fail = 0;
 function check(cond, what) { if (!cond) { __fail++; print('FAIL ' + what); } else print('ok   ' + what); }
-function top() { var s = JellyCast.app.stack; return s.length ? s[s.length - 1].screen.name : '-'; }
-function key(code) { JellyCast.key({ keyCode: code }); __drain(); }
+function top() { var s = SamsungMapleFin.app.stack; return s.length ? s[s.length - 1].screen.name : '-'; }
+function key(code) { SamsungMapleFin.key({ keyCode: code }); __drain(); }
 function called(prefix) { for (var i = __calls.length - 1; i >= 0; i--) if (__calls[i].indexOf(prefix) === 0) return __calls[i]; return ''; }
 
 __route(/\/tv\/poll/, '[{"id":1,"cmd":"eval","code":"1+1"}]');
@@ -30,7 +30,7 @@ __route(/GET .*\/Items\?.*searchTerm=film/, '{"Items":[{"Id":"m1","Name":"Film",
 __route(/GET .*\/Items\?.*searchTerm=/, '{"Items":[],"TotalRecordCount":0}');
 __route(/GET .*\/Items\?/, '{"Items":[{"Id":"m1","Name":"Film","Type":"Movie","ImageTags":{"Primary":"p"}},{"Id":"m2","Name":"Film 2","Type":"Movie"}],"TotalRecordCount":2}');
 __route(/Sessions\/Playing/, '');
-__route(/\/JellyCast\/Info/, '{"Name":"JellyCast","Version":"0.1.2.0","Features":["trickplay-thumb"]}');
+__route(/\/SamsungMapleFin\/Info/, '{"Name":"SamsungMapleFin","Version":"0.2.0.0","Features":["trickplay-thumb"]}');
 
 var __crumbs = []; var Loader = { crumb: function (t) { __crumbs.push(t); } };
 /** run only the timers due within `limit` ms (the stub queue has no clock): short UI ticks without the 5 s idle cancel */
@@ -39,27 +39,27 @@ function thumbSrcs() { var o = []; for (var i = 0; i < 12; i++) { var e = __els[
 function ivCalled(prefix) { for (var i = __ivCalls.length - 1; i >= 0; i--) if (__ivCalls[i].indexOf(prefix) === 0) return __ivCalls[i]; return ''; }
 
 // neutral test server + bridge (no developer LAN values; the debug build may have none baked in)
-__files['JellyCast/settings.json'] = JSON.stringify({ jellycast: JSON.stringify({ server: 'http://jellyfin.test:8096' }) });
-JellyCast.config.bridge = 'http://bridge.test:8100';
-JellyCast.boot();
+__files['SamsungMapleFin/settings.json'] = JSON.stringify({ settings: JSON.stringify({ server: 'http://jellyfin.test:8096' }) });
+SamsungMapleFin.config.bridge = 'http://bridge.test:8100';
+SamsungMapleFin.boot();
 __drain();
-check(/^\d+\.\d+\.\d+$/.test(JellyCast.config.version) && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, 'defaults: ImageViewer on, native-call safety delays (version ' + JellyCast.config.version + ')');
+check(/^\d+\.\d+\.\d+$/.test(SamsungMapleFin.config.version) && SamsungMapleFin.config.useImageViewer === true && SamsungMapleFin.config.jumpSafeMs === 5000 && SamsungMapleFin.config.restartSafeMs === 3000, 'defaults: ImageViewer on, native-call safety delays (version ' + SamsungMapleFin.config.version + ')');
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
-JellyCast.config.jumpSafeMs = 0;
-JellyCast.config.restartSafeMs = 0;
-check(JellyCast.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugin detected -> auto: plugin');
-check(JellyCast.cmd({ cmd: 'mode', text: 'segments' }) === 'segments', 'force segments mode for the next checks');
+SamsungMapleFin.config.jumpSafeMs = 0;
+SamsungMapleFin.config.restartSafeMs = 0;
+check(SamsungMapleFin.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugin detected -> auto: plugin');
+check(SamsungMapleFin.cmd({ cmd: 'mode', text: 'segments' }) === 'segments', 'force segments mode for the next checks');
 check(called('ready') === 'ready', 'sendReadyEvent');
 check(__calls.join(',').indexOf('unregist 7,unregist 11,unregist 27,banner 1') >= 0, 'VOL+/VOL-/MUTE given back to the TV + volume banner on');
 __drain();
 check(__calls.join(',').indexOf('wm full-widget keys') >= 0 && __volOwner[7] === 'tv' && __volOwner[11] === 'tv' && __volOwner[27] === 'tv',
   'volume keys still owned by the TV after the widget manager handled sendReadyEvent (re-registers them): ' + __volOwner[7] + '/' + __volOwner[11] + '/' + __volOwner[27]);
-var __before = __calls.length; JellyCast.key({ keyCode: 7 }); JellyCast.key({ keyCode: 27 }); JellyCast.key({ keyCode: 27 });
+var __before = __calls.length; SamsungMapleFin.key({ keyCode: 7 }); SamsungMapleFin.key({ keyCode: 27 }); SamsungMapleFin.key({ keyCode: 27 });
 var __volCalls = __calls.slice(__before).join(',');
 check(__volCalls === 'vol key 0,unregist 7,mute 1,unregist 27,mute 0,unregist 27' && __vol.v === 21,
   'volume keys reaching the page: Audio plugin changes the volume / mute, keys re-given to the TV, never blocked: ' + __volCalls);
 check(top() === 'home', 'quick connect login -> home (screen=' + top() + ')');
-check(__files['JellyCast/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
+check(__files['SamsungMapleFin/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
 check(__http.join('\n').indexOf('/UserViews?userId=u1') >= 0, 'views requested with userId');
 var rowHtml = __html('h-rows');
 function srcs() { var o = []; for (var k in __els) if (__els[k]._src && k.indexOf('si') === 0) o.push(__els[k]._src); return o.join(' | '); }
@@ -78,8 +78,8 @@ check(__vis('base') === 'hidden' && __vis('ov') === 'visible', 'hero screen over
 // previous call finished (done event or its timeout was logged before it).
 // the gap / key-quiet rules use the real clock (Date) while the stub timers don't: switch them off
 // for these checks (through the hero change below) so the result doesn't depend on how fast the engine runs
-var __gap = JellyCast.config.ivMinGapMs, __quiet = JellyCast.config.ivKeyQuietMs;
-JellyCast.config.ivMinGapMs = 0; JellyCast.config.ivKeyQuietMs = 0;
+var __gap = SamsungMapleFin.config.ivMinGapMs, __quiet = SamsungMapleFin.config.ivKeyQuietMs;
+SamsungMapleFin.config.ivMinGapMs = 0; SamsungMapleFin.config.ivKeyQuietMs = 0;
 key(29461); __drain(); __drain();
 var __inits = 0; for (var q = 0; q < __ivCalls.length; q++) if (__ivCalls[q].indexOf('InitPlayer') === 0) __inits++;
 var __hb = __http.join('\n');
@@ -97,7 +97,7 @@ var __ivj = __ivCalls.join(',');
 var __iS1 = __ivj.lastIndexOf('/Items/s1/'), __iM1 = __ivj.lastIndexOf('/Items/m1/');
 check(__iS1 >= 0 && __iM1 > __iS1 && __ivj.substring(__iS1, __iM1).indexOf('ClearScreen') >= 0,
   'hero item changed: the previous image (s1) is cleared before the next one (m1) is loaded: ' + __ivj.substring(__iS1, __iM1 + 20).replace(/http[^,]*Items/g, '').substring(0, 160));
-JellyCast.config.ivMinGapMs = __gap; JellyCast.config.ivKeyQuietMs = __quiet;
+SamsungMapleFin.config.ivMinGapMs = __gap; SamsungMapleFin.config.ivKeyQuietMs = __quiet;
 function countHttp(re) { var n = 0; for (var i = 0; i < __http.length; i++) if (re.test(__http[i])) n++; return n; }
 check(__http.join('\n').indexOf('type=prefetch&msg=prefetch%20item%20Film%20(m1)') >= 0 && __http.join('\n').indexOf('msg=details%20from%20cache') >= 0 && countHttp(/GET .*\/Items\/m1\?/) === 1,
   'focus rest prefetched the item: details rendered from cache, one /Items/m1 request: ' + countHttp(/GET .*\/Items\/m1\?/));
@@ -124,16 +124,16 @@ JCPlayer.OnStreamInfoReady();
 check(called('area ') === 'area 0,70 960x400', 'picture keeps its aspect (1920x800 from the player -> letterboxed 960x400): ' + called('area '));
 __drain();
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') >= 0 && __http.join('\n').indexOf('cues%20parsed%20in') >= 0, 'preferred text subtitles (pol) fetched as VTT after the start + parsed in slices');
-function desc() { return JellyCast.app.stack[JellyCast.app.stack.length - 1].screen.describe(); }
+function desc() { return SamsungMapleFin.app.stack[SamsungMapleFin.app.stack.length - 1].screen.describe(); }
 check(desc().indexOf('playing 335/600') === 0, 'global position = segment start + player time: ' + desc());
 __drain();
 check(__html('p-subt').indexOf('<span>Pierwsza linia</span><br><span><i>druga</i></span>') >= 0, 'subtitle cue as DOM (italics kept): ' + __html('p-subt'));
-JellyCast.key({ keyCode: 31 }); // INFO shows the OSD
+SamsungMapleFin.key({ keyCode: 31 }); // INFO shows the OSD
 check(__html('p-time') === '5:35' && __vis('p-osd') === 'visible', 'OSD time label: ' + __html('p-time'));
 __drain();
-JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 29461 });
+SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 29461 });
 check(__els['pb0'] && __els['pb0'].className === 'obf', 'player: DOWN with the OSD up focuses the OSD buttons ("Audio i napisy")');
-JellyCast.key({ keyCode: 29443 }); __drain();
+SamsungMapleFin.key({ keyCode: 29443 }); __drain();
 check(__vis('tm') === 'visible' && __html('tm-rows').indexOf('English PGS (Transkodowanie)') >= 0, 'green key opens audio/subtitle menu: ' + __html('tm-rows').substring(0, 120));
 // down x4 -> English PGS (rows: hdr, pol, eng, hdr, off, pol srt, eng pgs), Enter -> restart with burn-in
 key(29461); key(29461); key(29461); key(29461);
@@ -144,13 +144,13 @@ check(__http.join('\n').indexOf('SubtitleStreamIndex=4&SubtitleMethod=Encode') >
 check(__html('p-subt').indexOf('Pierwsza') < 0, 'app subtitles cleared for burned-in track');
 // playback info panel (arrows only: OSD -> DOWN -> RIGHT "Sceny" -> RIGHT "Informacje" -> OK)
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
-JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 5 });
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 });
 check(__els['pb2'].className === 'obf' && __els['pb0'].className === 'ob' && __els['pb1'].className === 'ob', 'OSD buttons use the solid backing (ob/obf), "Informacje" focused');
-JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 29443 });
 check(__vis('pinfo') === 'visible' && __html('pi-k0') === 'Method' && __html('pi-v0').indexOf('Transcode') === 0 && __html('pi-v1').indexOf('segments') >= 0,
   'playback info panel: ' + __html('pi-v0') + ' / ' + __html('pi-v1'));
 check(__http.join('\n').indexOf('type=play%20info&msg=Method') >= 0, "'play info' summary logged once per playback start");
-JellyCast.key({ keyCode: 88 });
+SamsungMapleFin.key({ keyCode: 88 });
 check(__vis('pinfo') === 'hidden' && top() === 'player', 'RETURN closes the panel, still playing');
 __drain();
 
@@ -166,10 +166,10 @@ check(desc().indexOf('playing 362') === 0, 'position in segment 6: ' + desc());
 // 5 s idle cancels without seeking
 __calls = [];
 var __t0 = __html('p-time');
-JellyCast.key({ keyCode: 5 });
+SamsungMapleFin.key({ keyCode: 5 });
 check(__html('p-bubt') === '6:12' && __vis('p-bub') === 'visible', 'seek preview opens at once: marker + time 6:12: ' + __html('p-bubt'));
-JellyCast.key({ keyCode: 5 }); var __t0 = __html('p-time');
-JellyCast.key({ keyCode: 5 });
+SamsungMapleFin.key({ keyCode: 5 }); var __t0 = __html('p-time');
+SamsungMapleFin.key({ keyCode: 5 });
 check(__html('p-bubt') === '6:12', 'key repeats coalesced: no render inside the key handler');
 __drainTo(0);
 check(__html('p-bubt') === '6:32' && __html('p-time') === __t0, 'one coalesced render in the next tick: 6:32; time label untouched: ' + __html('p-bubt') + ' ' + __html('p-time'));
@@ -177,16 +177,16 @@ check(__calls.join(',').indexOf('Play') < 0 && __calls.join(',').indexOf('Stop')
 __drainTo(1000);
 var ts = thumbSrcs();
 check(ts.indexOf('36') >= 0 && ts.indexOf('37') >= 0 && ts.indexOf('39*') >= 0 && ts.indexOf('42') >= 0 && ts.indexOf('45') >= 0, 'thumbs: start area prefetched (36, 37; max 2 loads), target 39 shown, next targets 42/45 prefetched with the accelerated step (30 s): ' + ts);
-check(__els['p-th0']._src.indexOf('/JellyCast/Trickplay/m1/320/36.jpg?MediaSourceId=m1&w=320&h=146&tx=10&ty=10&ApiKey=tok123') > 0, 'thumb url: ' + __els['p-th0']._src);
-JellyCast.key({ keyCode: 5 }); __drainTo(0); __drainTo(0);
+check(__els['p-th0']._src.indexOf('/SamsungMapleFin/Trickplay/m1/320/36.jpg?MediaSourceId=m1&w=320&h=146&tx=10&ty=10&ApiKey=tok123') > 0, 'thumb url: ' + __els['p-th0']._src);
+SamsungMapleFin.key({ keyCode: 5 }); __drainTo(0); __drainTo(0);
 check(thumbSrcs().indexOf('42*') >= 0 && __vis('p-thumb') === 'visible', 'cached (prefetched) thumb shown at once, no rest: ' + thumbSrcs());
 __drain();
 check(called('ResumePlay ') === '' && __vis('p-bub') === 'hidden' && __vis('p-thumb') === 'hidden', 'idle preview auto-cancelled, no seek');
 // RETURN cancels the preview (stays in the player)
-JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 88 });
+SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 88 });
 check(top() === 'player' && __vis('p-bub') === 'hidden' && called('ResumePlay ') === '', 'RETURN cancels the preview, still playing');
 // OK commits ONE seek: right x2 (+20 s) -> same segment at offset 22 s
-JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 });
 __drain();
 var __n = 0; for (var q = 0; q < __calls.length; q++) if (__calls[q].indexOf('ResumePlay') === 0) __n++;
 check(__n === 1, 'OK commits exactly one seek');
@@ -196,7 +196,7 @@ check(p2.indexOf('ResumePlay 22 ') === 0 && p2.indexOf('hls1/main/6.ts') > 0, 's
 // ff (+60 s) -> segment 7
 __calls = [];
 JCPlayer.OnCurrentPlayTime(22000);
-JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 29443 }); __drain();
+SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 29443 }); __drain();
 check(called('ResumePlay ').indexOf('ResumePlay 22 ') === 0 && called('ResumePlay ').indexOf('main/7.ts') > 0, 'ff +60 s -> segment 7: ' + called('ResumePlay '));
 
 // pause / resume
@@ -226,8 +226,8 @@ check(__html('lb-grid').indexOf('Film 2') >= 0 && srcs().indexOf('fillWidth=120&
 check(__vis('base') === 'visible' && __vis('ov') === 'hidden', 'library: solid page (no hero backdrop)');
 
 // ---- search: native IME path (ime2.js loaded on demand, IMEShell) ----
-check(JellyCast.config.useIme === false, 'native IME off by default (ime2.js load reset the TV)');
-JellyCast.config.useIme = true; // the path itself stays tested
+check(SamsungMapleFin.config.useIme === false, 'native IME off by default (ime2.js load reset the TV)');
+SamsungMapleFin.config.useIme = true; // the path itself stays tested
 key(29460);
 check(__els['lbb0'].className === 'hbf', 'library: UP from the first row focuses the "Szukaj" button');
 key(29443);
@@ -245,7 +245,7 @@ check(top() === 'details', 'search result -> details');
 key(88);
 check(top() === 'search', 'back to search keeps the results: ' + desc());
 // ---- on-screen keyboard fallback (no native IME) ----
-JellyCast.config.useIme = false;
+SamsungMapleFin.config.useIme = false;
 key(29460);
 key(29443);
 check(__vis('osk') === 'visible', 'on-screen keyboard when the IME is off');
@@ -255,7 +255,7 @@ key(5); key(5); key(5); key(5); // "Gotowe"
 key(29443);
 __drain();
 check(__vis('osk') === 'hidden' && __http.join('\n').indexOf('searchTerm=filma') >= 0, 'OSK text appended + search: ' + __http[__http.length - 1]);
-JellyCast.config.useIme = true;
+SamsungMapleFin.config.useIme = true;
 key(88);
 key(88);
 check(top() === 'home', 'back home');
@@ -266,15 +266,15 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + JellyCast.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + SamsungMapleFin.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
 check(__html('inf-rows').indexOf('Serwer') >= 0 && __html('inf-rows').indexOf('Napisy') >= 0 && __html('inf-rows').indexOf('Transkodowanie') < 0, 'settings: the first page lists the sections');
 key(29461); key(29443);
 check(__html('info').indexOf('Odtwarzanie') >= 0 && __html('inf-rows').indexOf('Transkodowanie</div>') >= 0 && __html('inf-rows').indexOf('>Tak</div>') >= 0, 'settings: OK opens "Odtwarzanie mediów" (video transcoding on by default)');
 check(__html('inf-rows').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
 key(29461); key(29443);
-check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
 key(29443);
-check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":true') >= 0, 'settings: and back on');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"videoTranscode\\":true') >= 0, 'settings: and back on');
 key(88);
 check(__vis('info') === 'visible' && __html('inf-rows').indexOf('Transkodowanie') < 0 && __html('inf-rows').indexOf('id="inf1" class="srowf"') >= 0, 'settings: RETURN -> back to the sections (on "Odtwarzanie"): ' + __vis('info') + ' ' + __html('inf-rows').substring(0, 200));
 check(__vis('inf-prev') === 'hidden', 'settings: no subtitle sample outside the subtitles page');
@@ -284,23 +284,23 @@ check(__vis('inf-prev') === 'visible' && __html('inf-prev').indexOf('sub sub-nor
 key(29443);
 check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('id="pkr0" class="mrowf"') >= 0, 'settings: OK on "Wypalaj napisy" opens a drop-down on the current value');
 key(29461); key(29443);
-check(__vis('pick') === 'hidden' && __files['JellyCast/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0, 'settings: DOWN + OK -> auto (persisted)');
+check(__vis('pick') === 'hidden' && __files['SamsungMapleFin/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0, 'settings: DOWN + OK -> auto (persisted)');
 key(29443); key(29460); key(29443);
-check(__files['JellyCast/settings.json'].indexOf('subMethod\\":\\"text') >= 0, 'settings: and back to text');
+check(__files['SamsungMapleFin/settings.json'].indexOf('subMethod\\":\\"text') >= 0, 'settings: and back to text');
 key(29461); key(5);
-check(__files['JellyCast/settings.json'].indexOf('"subSize\\":\\"large') >= 0 && __html('inf-prev').indexOf('sub sub-large') >= 0, 'settings: RIGHT on "Rozmiar tekstu" -> large (saved, sample large)');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0 && __html('inf-prev').indexOf('sub sub-large') >= 0, 'settings: RIGHT on "Rozmiar tekstu" -> large (saved, sample large)');
 key(29443);
 check(__vis('pick') === 'visible', 'settings: OK on "Rozmiar tekstu" opens the sizes');
 key(29461);
 check(__html('inf-prev').indexOf('sub sub-xlarge') >= 0, 'settings: the sample follows the focus in the drop-down (xlarge)');
 key(88);
-check(__vis('pick') === 'hidden' && __html('inf-prev').indexOf('sub sub-large') >= 0 && __files['JellyCast/settings.json'].indexOf('"subSize\\":\\"large') >= 0, 'settings: RETURN cancels -> large again');
+check(__vis('pick') === 'hidden' && __html('inf-prev').indexOf('sub sub-large') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0, 'settings: RETURN cancels -> large again');
 key(29443); key(29460); key(29443);
-check(__files['JellyCast/settings.json'].indexOf('"subSize\\":\\"normal') >= 0 && __html('inf-prev').indexOf('sub sub-normal') >= 0, 'settings: UP + OK -> normal (saved)');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"normal') >= 0 && __html('inf-prev').indexOf('sub sub-normal') >= 0, 'settings: UP + OK -> normal (saved)');
 key(29461); key(29443);
-check(__files['JellyCast/settings.json'].indexOf('"subBox\\":false') >= 0 && __html('inf-prev').indexOf('subnb') >= 0, 'settings: OK on "Kolor tła" -> none (sample without the box)');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":false') >= 0 && __html('inf-prev').indexOf('subnb') >= 0, 'settings: OK on "Kolor tła" -> none (sample without the box)');
 key(5);
-check(__files['JellyCast/settings.json'].indexOf('"subBox\\":true') >= 0, 'settings: RIGHT -> background back');
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":true') >= 0, 'settings: RIGHT -> background back');
 key(88);
 check(__vis('inf-prev') === 'hidden' && __vis('info') === 'visible', 'settings: RETURN -> sections, sample hidden');
 key(88);
@@ -308,25 +308,25 @@ check(__vis('info') === 'hidden', 'RETURN closes it');
 key(29461);
 check(__els['hb2'].className === 'hb', 'DOWN leaves the header bar');
 
-// ---- plugin mode: native HLS via /JellyCast/Hls ----
-check(JellyCast.cmd({ cmd: 'mode', text: 'auto' }) === 'auto: plugin', 'back to auto -> plugin');
+// ---- plugin mode: native HLS via /SamsungMapleFin/Hls ----
+check(SamsungMapleFin.cmd({ cmd: 'mode', text: 'auto' }) === 'auto: plugin', 'back to auto -> plugin');
 key(29461); key(29461); key(29443);
 check(top() === 'details', 'details again');
 __calls = [];
 key(29443);
 var pp = called('ResumePlay ');
-check(pp.indexOf('http://jellyfin.test:8096/JellyCast/Hls/m1/main.m3u8?MediaSourceId=m1') === 15 && pp.indexOf('ResumePlay 330 ') === 0 && pp.indexOf('|COMPONENT=HLS') > 0 &&
+check(pp.indexOf('http://jellyfin.test:8096/SamsungMapleFin/Hls/m1/main.m3u8?MediaSourceId=m1') === 15 && pp.indexOf('ResumePlay 330 ') === 0 && pp.indexOf('|COMPONENT=HLS') > 0 &&
   pp.indexOf('AudioCodec=aac&') > 0 && pp.indexOf('SegmentLength=6') > 0 && pp.indexOf('StartTimeTicks') < 0 && pp.indexOf('ApiKey=tok123') > 0,
   'plugin url (native HLS, aac, 6 s segments, no StartTimeTicks -> ResumePlay 330, ApiKey): ' + pp);
 JCPlayer.OnBufferingComplete();
 JCPlayer.OnCurrentPlayTime(332000);
 check(desc().indexOf('playing 332') === 0, 'plugin: absolute player time after ResumePlay: ' + desc());
 __calls = [];
-JellyCast.key({ keyCode: 5 }); key(29443);
+SamsungMapleFin.key({ keyCode: 5 }); key(29443);
 check(called('JumpForward') === 'JumpForward 10', 'plugin: seek +10 -> native JumpForward');
 JCPlayer.OnCurrentPlayTime(342000);
 __calls = [];
-JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 72 }); JellyCast.key({ keyCode: 72 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 });
 check(called('JumpForward') === 'JumpForward 240' && __html('p-state').indexOf('9:42') >= 0, 'plugin: ff x3 accelerates 60+60+120 -> one native JumpForward 240, status "Przewijanie do 9:42": ' + __html('p-state'));
 __drain();
 check(called('ResumePlay ').indexOf('ResumePlay 582 ') === 0 && called('ResumePlay ').indexOf('StartTimeTicks') < 0, 'forward jump had no effect after 3 s -> restart at 582 s via ResumePlay: ' + called('ResumePlay '));
@@ -334,25 +334,25 @@ JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(583000); __drain();
 check(__http.join('\n').indexOf('first%20frame%20at%20the%20new%20position') >= 0 && __html('p-state') === '', 'time from OK to the first frame at the target logged, status cleared');
 // backward: never a native JumpBackward -> stop first + immediate restart at the target
 __calls = [];
-JellyCast.key({ keyCode: 4 }); JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 4 }); SamsungMapleFin.key({ keyCode: 29443 });
 var __busy = __html('p-busyt');
 __drain();
 check(called('JumpBackward') === '' && __calls.join(',').indexOf('Stop') >= 0 && called('ResumePlay ').indexOf('ResumePlay 573 ') === 0 && __busy.indexOf('9:33') >= 0,
   'backward: Stop + immediate restart at 573 s, busy "Przewijanie do 9:33…": ' + __calls.join(',').substring(0, 60) + ' / ' + __busy + ' / ' + called('ResumePlay ').substring(0, 20));
 
-// plugin feature 'start-sec': resume = trimmed playlist (JcStartSec) + plain Play, offset from the tag
-__routes.unshift([/JellyCast\/Hls\/m1\/main\.m3u8\?.*JcStartSec=330.*JcInfo=1/, '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:54\n#EXT-X-JELLYCAST-START:326.5\n#EXTINF:6.0,\nhls1/main/54.ts\n']);
-JellyCast.streamEnv.pluginStart = true;
+// plugin feature 'start-sec': resume = trimmed playlist (SmfStartSec) + plain Play, offset from the tag
+__routes.unshift([/SamsungMapleFin\/Hls\/m1\/main\.m3u8\?.*SmfStartSec=330.*SmfInfo=1/, '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:54\n#EXT-X-SMF-START:326.5\n#EXTINF:6.0,\nhls1/main/54.ts\n']);
+SamsungMapleFin.streamEnv.pluginStart = true;
 key(88);
 check(top() === 'details', 'back to details for the start-sec resume');
 __calls = []; __http = [];
 key(29443);
 var ps = called('Play ');
-check(ps.indexOf('JcStartSec=330') > 0 && ps.indexOf('JcInfo') < 0 && ps.indexOf('|COMPONENT=HLS') > 0 && called('ResumePlay ') === '',
-  'start-sec: Play (not ResumePlay) of the trimmed playlist with JcStartSec=330, no JcInfo: ' + ps);
-check(__http.join('\n').indexOf('JcStartSec=330') > 0 && __http.join('\n').indexOf('&JcInfo=1') > 0, 'start-sec: tag fetched with JcInfo=1');
+check(ps.indexOf('SmfStartSec=330') > 0 && ps.indexOf('SmfInfo') < 0 && ps.indexOf('|COMPONENT=HLS') > 0 && called('ResumePlay ') === '',
+  'start-sec: Play (not ResumePlay) of the trimmed playlist with SmfStartSec=330, no SmfInfo: ' + ps);
+check(__http.join('\n').indexOf('SmfStartSec=330') > 0 && __http.join('\n').indexOf('&SmfInfo=1') > 0, 'start-sec: tag fetched with SmfInfo=1');
 var __hj = __http.join('\n');
-check(__hj.indexOf('GET http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') > 0 && __hj.indexOf('msg=warmup%3A%20playlist') > 0 && __hj.indexOf('msg=Play()%20returned%20in') > 0 &&
+check(__hj.indexOf('GET http://jellyfin.test:8096/SamsungMapleFin/Hls/m1/hls1/main/54.ts') > 0 && __hj.indexOf('msg=warmup%3A%20playlist') > 0 && __hj.indexOf('msg=Play()%20returned%20in') > 0 &&
   __hj.indexOf('hls1/main/54.ts') < __hj.indexOf('msg=Play()%20returned'),
   'warm-up: first segment of the trimmed playlist requested (headers only) BEFORE the blocking Play()');
 JCPlayer.OnBufferingComplete();
@@ -360,53 +360,53 @@ JCPlayer.OnCurrentPlayTime(2000);
 check(desc().indexOf('playing 329') === 0, 'start-sec: position = tag offset 326.5 + player time 2 s (rounded): ' + desc());
 // native-call safety delays ON (TV reset: JumpForward while the player was still initialising):
 // an OK right after Play() must neither jump natively nor Stop() at once
-JellyCast.config.jumpSafeMs = 5000; JellyCast.config.restartSafeMs = 3000;
+SamsungMapleFin.config.jumpSafeMs = 5000; SamsungMapleFin.config.restartSafeMs = 3000;
 __calls = []; __http = [];
-JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 5 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 });
 var __h = __http.join('\n');
 check(called('JumpForward') === '' && __calls.join(',').indexOf('Stop') < 0 && __h.indexOf('restart%20in%20') >= 0,
   "safety: OK right after Play() -> no JumpForward, no immediate Stop, logs unsafe + restart in: " + __calls.join(",") + " / " + desc() + " / " + __h.replace(/[^\n]*tv\/event[^\n]*type=(perf|hb)[^\n]*\n?/g, "").substring(0, 600));
 __drain();
-check(__calls.join(',').indexOf('Stop') >= 0 && /JcStartSec=33[89]/.test(__calls.join(',')), 'safety: deferred restart runs after the delay (Stop + new stream at the target): ' + __calls.join(',').substring(0, 200));
+check(__calls.join(',').indexOf('Stop') >= 0 && /SmfStartSec=33[89]/.test(__calls.join(',')), 'safety: deferred restart runs after the delay (Stop + new stream at the target): ' + __calls.join(',').substring(0, 200));
 // a native jump that is not broken but comes too early after Play(): logged as "unsafe" -> restart
-JellyCast.config.jumpSafeMs = 5000; JellyCast.config.restartSafeMs = 0;
+SamsungMapleFin.config.jumpSafeMs = 5000; SamsungMapleFin.config.restartSafeMs = 0;
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); JCPlayer.OnCurrentPlayTime(3000);
 __calls = []; __http = [];
-JellyCast.key({ keyCode: 5 }); __drainTo(0); JellyCast.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 5 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 });
 check(called('JumpForward') === '' && (__http.join('\n').indexOf('unsafe') >= 0 || __http.join('\n').indexOf('jump%20broken') >= 0), 'safety: no native jump within jumpSafeMs of Play()');
 __drain();
-JellyCast.config.jumpSafeMs = 0; JellyCast.config.restartSafeMs = 0;
+SamsungMapleFin.config.jumpSafeMs = 0; SamsungMapleFin.config.restartSafeMs = 0;
 // warm-up still waiting for the server (segment not transcoded yet): BACK must cancel it
 __routes.unshift([/hls1\/main\/54\.ts/, '__HANG__']);
 key(88);
 __calls = []; __http = [];
-JellyCast.key({ keyCode: 29443 }); __drainTo(5000);
+SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(5000);
 check(top() === 'player' && called('Play ') === '' && called('ResumePlay ') === '' && __html('p-busyt').indexOf(' (0 s)') > 0,
   'warm-up pending: no Play() yet, status "Serwer przygotowuje strumień… (N s)": ' + __html('p-busyt'));
-JellyCast.key({ keyCode: 88 }); __drainTo(5000);
+SamsungMapleFin.key({ keyCode: 88 }); __drainTo(5000);
 __hj = __http.join('\n');
-check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('Sessions/Playing/Stopped') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
+check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://jellyfin.test:8096/SamsungMapleFin/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('Sessions/Playing/Stopped') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
   'BACK during the warm-up: segment request aborted, transcode stopped, back to details, Play() never called');
 __routes.shift();
 __drain();
-// start at 0 with the plugin (0.1.4): warm-up asks only main.m3u8?..&JcInfo=1 (~200 B: tag + first
+// start at 0 with the plugin (0.1.4): warm-up asks only main.m3u8?..&SmfInfo=1 (~200 B: tag + first
 // short segment URL), never the full playlist; Play() gets the plain playlist URL afterwards
-__routes.unshift([/JellyCast\/Hls\/m1\/main\.m3u8\?.*JcInfo=1/, '#EXTM3U\n#EXT-X-JELLYCAST-START:0\nseg/main/0.ts?ApiKey=tok123&q=K1\n']);
+__routes.unshift([/SamsungMapleFin\/Hls\/m1\/main\.m3u8\?.*SmfInfo=1/, '#EXTM3U\n#EXT-X-SMF-START:0\nseg/main/0.ts?ApiKey=tok123&q=K1\n']);
 check(top() === 'details', 'details for the start-0 check');
 __calls = []; __http = [];
 key(5); key(29443);
 __hj = __http.join('\n');
 var p0 = called('Play ');
-check(p0.indexOf('/JellyCast/Hls/m1/main.m3u8?') > 0 && p0.indexOf('JcInfo') < 0 && p0.indexOf('JcStartSec') < 0 && __hj.indexOf('main.m3u8?') > 0 && __hj.indexOf('&JcInfo=1') > 0 &&
-  __hj.indexOf('GET http://jellyfin.test:8096/JellyCast/Hls/m1/seg/main/0.ts?ApiKey=tok123&q=K1') >= 0 && __hj.indexOf('seg/main/0.ts') < __hj.indexOf('msg=Play()%20returned'),
-  'plugin start 0: warm-up via JcInfo=1 + short first segment URL before Play(): ' + p0.substring(0, 80));
+check(p0.indexOf('/SamsungMapleFin/Hls/m1/main.m3u8?') > 0 && p0.indexOf('SmfInfo') < 0 && p0.indexOf('SmfStartSec') < 0 && __hj.indexOf('main.m3u8?') > 0 && __hj.indexOf('&SmfInfo=1') > 0 &&
+  __hj.indexOf('GET http://jellyfin.test:8096/SamsungMapleFin/Hls/m1/seg/main/0.ts?ApiKey=tok123&q=K1') >= 0 && __hj.indexOf('seg/main/0.ts') < __hj.indexOf('msg=Play()%20returned'),
+  'plugin start 0: warm-up via SmfInfo=1 + short first segment URL before Play(): ' + p0.substring(0, 80));
 key(88);
 __routes.shift();
-JellyCast.streamEnv.pluginStart = false;
+SamsungMapleFin.streamEnv.pluginStart = false;
 __routes.shift();
 
 // render error 2 on a server-transcoded stream -> clear message (known VAAPI SPS limitation)
-JellyCast.cmd({ cmd: 'mode', text: 'segments' });
+SamsungMapleFin.cmd({ cmd: 'mode', text: 'segments' });
 key(88); key(29461); key(29461); key(29443); key(29443);
 check(top() === 'player', 'player again');
 JCPlayer.OnRenderError(2);
@@ -415,13 +415,13 @@ check(top() === 'details' && __html('toast-msg').indexOf('(VAAPI)') > 0 , 'rende
 
 // ImageViewer: 2 consecutive failures -> off for the session (plain page)
 JCIV.OnRenderError(1); __drain();
-check(JellyCast.cmd({ cmd: 'hb' }) === 'ok' && __http.join('\n').indexOf('will%20retry') >= 0, 'first ImageViewer failure: retry later');
+check(SamsungMapleFin.cmd({ cmd: 'hb' }) === 'ok' && __http.join('\n').indexOf('will%20retry') >= 0, 'first ImageViewer failure: retry later');
 
-check(JellyCast.cmd({ cmd: 'bench' }).indexOf('bench started') === 0, 'bench command starts');
+check(SamsungMapleFin.cmd({ cmd: 'bench' }).indexOf('bench started') === 0, 'bench command starts');
 __drain();
-check(JellyCast.cmd({ cmd: 'benchres' }).indexOf('focus ring move') >= 0, 'bench results collected: ' + JellyCast.cmd({ cmd: 'benchres' }).substring(0, 120));
-check(JellyCast.cmd({ cmd: 'flags', text: 'ivMinGapMs=1200' }).indexOf('ivMinGapMs=1200') >= 0 && __files['JellyCast/settings.json'].indexOf('ivMinGapMs') >= 0, 'flags command sets + persists');
-check(JellyCast.mirror(0).indexOf('<!--screen:') === 0, 'mirror snapshot (DOM)');
+check(SamsungMapleFin.cmd({ cmd: 'benchres' }).indexOf('focus ring move') >= 0, 'bench results collected: ' + SamsungMapleFin.cmd({ cmd: 'benchres' }).substring(0, 120));
+check(SamsungMapleFin.cmd({ cmd: 'flags', text: 'ivMinGapMs=1200' }).indexOf('ivMinGapMs=1200') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('ivMinGapMs') >= 0, 'flags command sets + persists');
+check(SamsungMapleFin.mirror(0).indexOf('<!--screen:') === 0, 'mirror snapshot (DOM)');
 
 // ---- subtitles: 1800 cues (90 min), playback resumes at 51 min -> the cues there come FIRST ----
 function __two(n) { return (n < 10 ? '0' : '') + n; }
@@ -430,28 +430,28 @@ var __vtt = ['WEBVTT', ''];
 for (var c = 0; c < 1800; c++) { __vtt.push(String(c + 1)); __vtt.push(__vt(c * 3000) + ' --> ' + __vt(c * 3000 + 2500)); __vtt.push('Linia numer ' + c + ' <i>kursywa</i>'); __vtt.push('druga linia ' + c); __vtt.push(''); }
 __route(/big\.vtt/, __vtt.join('\n'));
 __http = [];
-JellyCast.subs.load('http://jellyfin.test:8096/big.vtt', 3060);
+SamsungMapleFin.subs.load('http://jellyfin.test:8096/big.vtt', 3060);
 __drainTo(1); // download + the first slice only
-var __ci = JellyCast.subs.cueIndex(3061);
-check(__ci >= 0 && JellyCast.subs.cueLines(__ci)[0] === 'Linia numer 1020 kursywa' && JellyCast.subs.cueIndex(30) < 0,
-  'subs position-first: the cue at 51:01 is ready after the first slice, the beginning is not parsed yet: ' + (__ci >= 0 ? JellyCast.subs.cueLines(__ci)[0] : 'none'));
+var __ci = SamsungMapleFin.subs.cueIndex(3061);
+check(__ci >= 0 && SamsungMapleFin.subs.cueLines(__ci)[0] === 'Linia numer 1020 kursywa' && SamsungMapleFin.subs.cueIndex(30) < 0,
+  'subs position-first: the cue at 51:01 is ready after the first slice, the beginning is not parsed yet: ' + (__ci >= 0 ? SamsungMapleFin.subs.cueLines(__ci)[0] : 'none'));
 __drain();
-var __c0 = JellyCast.subs.cueIndex(31);
-check(__c0 >= 0 && JellyCast.subs.cueLines(__c0)[0] === 'Linia numer 10 kursywa' && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(5398))[0] === 'Linia numer 1799 kursywa' && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(3061))[0] === 'Linia numer 1020 kursywa',
+var __c0 = SamsungMapleFin.subs.cueIndex(31);
+check(__c0 >= 0 && SamsungMapleFin.subs.cueLines(__c0)[0] === 'Linia numer 10 kursywa' && SamsungMapleFin.subs.cueLines(SamsungMapleFin.subs.cueIndex(5398))[0] === 'Linia numer 1799 kursywa' && SamsungMapleFin.subs.cueLines(SamsungMapleFin.subs.cueIndex(3061))[0] === 'Linia numer 1020 kursywa',
   'subs: then everything parsed, in order (cue 10 at 0:31, cue 1799 at the end, 51:01 = cue 1020)');
 var __sl = /cues%20parsed%20in%20([0-9]+)%20slices%2C%20max%20slice%20([0-9]+)%20ms/.exec(__http.join('\n'));
 print('     (subs 1800 cues: ' + (__sl ? __sl[1] + ' slices, max slice ' + __sl[2] + ' ms in this engine' : 'no log') + ')');
 check(__http.join('\n').indexOf('first%20cue%20at%20position%20ready') >= 0, "'first cue at position ready' logged");
 // seek into a part that is not parsed: targeted parse first
-JellyCast.subs.load('http://jellyfin.test:8096/big.vtt', 0);
+SamsungMapleFin.subs.load('http://jellyfin.test:8096/big.vtt', 0);
 __drainTo(1);
-JellyCast.subs.focus(4500);
+SamsungMapleFin.subs.focus(4500);
 __drainTo(1);
-check(JellyCast.subs.cueIndex(4501) >= 0 && JellyCast.subs.cueLines(JellyCast.subs.cueIndex(4501))[0] === 'Linia numer 1500 kursywa', 'subs: a seek into the unparsed part parses there first');
+check(SamsungMapleFin.subs.cueIndex(4501) >= 0 && SamsungMapleFin.subs.cueLines(SamsungMapleFin.subs.cueIndex(4501))[0] === 'Linia numer 1500 kursywa', 'subs: a seek into the unparsed part parses there first');
 __drain();
 
 // ---- subtitle method setting: text / auto / burn ----
-var __S = JellyCast.subs;
+var __S = SamsungMapleFin.subs;
 var __srt = { Index: 3, Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true }, __ass = { Index: 5, Type: 'Subtitle', Codec: 'ass', IsTextSubtitleStream: true }, __pgs = { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', IsTextSubtitleStream: false };
 function __prof(m, f) { var p = __S.profiles(m); for (var i = 0; i < p.length; i++) if (p[i].Format === f) return p[i].Method; return '?'; }
 __S.settings.subMethod = 'text'; __S.applyMethod();
@@ -467,16 +467,16 @@ var __dp = [];
 for (var q2 = 0; q2 < __httpAll.length; q2++) if (/^(DELETE|PUT) /.test(__httpAll[q2])) __dp.push(__httpAll[q2]);
 check(__dp.length === 0, 'no DELETE / PUT request in the whole run (Maple cannot send them): ' + __dp.join(' ; ').substring(0, 200));
 var __full = [];
-for (var q = 0; q < __httpAll.length; q++) if (/GET .*\/JellyCast\/Hls\/.*\.m3u8/.test(__httpAll[q]) && __httpAll[q].indexOf('JcInfo=1') < 0) __full.push(__httpAll[q]);
-check(__full.length === 0, 'JS never fetched a full plugin playlist (only JcInfo=1 answers): ' + __full.join(' ; ').substring(0, 200));
+for (var q = 0; q < __httpAll.length; q++) if (/GET .*\/SamsungMapleFin\/Hls\/.*\.m3u8/.test(__httpAll[q]) && __httpAll[q].indexOf('SmfInfo=1') < 0) __full.push(__httpAll[q]);
+check(__full.length === 0, 'JS never fetched a full plugin playlist (only SmfInfo=1 answers): ' + __full.join(' ; ').substring(0, 200));
 
 // ---- 0.5.28: next up, watched / favourite, details "more" page, library sort / filter / A-Z,
 //      media segments (skip intro, auto-skip commercials), scenes, watched + next episode ----
 function __routeFirst(re, body) { __routes.unshift([re, body]); }
 var UP = 29460, DOWN = 29461, LEFT = 4, RIGHT = 5, ENTER = 29443, RETURN = 88;
-JellyCast.cmd({ cmd: 'mode', text: 'segments' });
+SamsungMapleFin.cmd({ cmd: 'mode', text: 'segments' });
 __routeFirst(/GET .*\/Shows\/NextUp\?/, '{"Items":[{"Id":"e5","Name":"Nastepny","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","IndexNumber":5,"ParentIndexNumber":1,"ImageTags":{"Primary":"t"}}],"TotalRecordCount":1}');
-JellyCast.cmd({ cmd: 'navigate', text: 'home' });
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'home' });
 __drain();
 check(__http.join('\n').indexOf('/Shows/NextUp?userId=u1') >= 0 && __html('h-rows').indexOf('Do obejrzenia') >= 0, 'home: "Do obejrzenia" (Next Up) row after "continue watching": ' + __html('h-rows').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').substring(0, 80));
 check(__http.join('\n').indexOf('filters=IsFavorite') >= 0, 'home: favourites row requested');
@@ -491,7 +491,7 @@ __routeFirst(/POST .*\/UserFavoriteItems\/m5\?userId=u1/, '{"IsFavorite":true}')
 __routeFirst(/GET .*\/Items\/m5\/Similar\?/, '{"Items":[{"Id":"m6","Name":"Podobny","Type":"Movie"}],"TotalRecordCount":1}');
 __routeFirst(/GET .*\/Items\/m5\/LocalTrailers\?/, '[]');
 __routeFirst(/GET .*\/Items\/m5\/SpecialFeatures\?/, '[{"Id":"x1","Name":"Making of","Type":"Video"}]');
-JellyCast.cmd({ cmd: 'navigate', text: 'details:m5' });
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m5' });
 __drain();
 check(__html('d-trks').indexOf('i-circle-l') >= 0 && __html('d-trks').indexOf('i-heart0-l') >= 0, 'details: watched (circle) + favourite (outline heart) buttons');
 key(DOWN); key(ENTER);
@@ -513,7 +513,7 @@ key(UP); key(UP);
 check(desc().indexOf('area=tracks') >= 0 && __els['d-more'].style.display === 'none', 'UP from the first row -> buttons page again');
 
 // library: sort / filter / A-Z (arrows only)
-JellyCast.cmd({ cmd: 'navigate', text: 'library:v1' });
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'library:v1' });
 __drain();
 key(UP); key(RIGHT); key(ENTER);
 check(__vis('pick') === 'visible', 'library: UP -> bar, RIGHT -> "Sortuj" opens the picker');
@@ -536,22 +536,22 @@ __routeFirst(/POST .*\/Items\/e5\/PlaybackInfo/, '{"PlaySessionId":"ps5","MediaS
 __routeFirst(/GET .*\/videos\/e5\/main\.m3u8\?/, __pl);
 __routeFirst(/GET .*\/MediaSegments\/e5/, '{"Items":[{"Type":"Intro","StartTicks":600000000,"EndTicks":1200000000},{"Type":"Commercial","StartTicks":3000000000,"EndTicks":3300000000},{"Type":"Outro","StartTicks":5600000000,"EndTicks":6000000000}]}');
 __routeFirst(/GET .*\/Shows\/s1\/Episodes\?.*startItemId=e5/, '{"Items":[{"Id":"e5","Name":"Odcinek 5","Type":"Episode"},{"Id":"e6","Name":"Odcinek 6","Type":"Episode","IndexNumber":6,"ParentIndexNumber":1}],"TotalRecordCount":2}');
-JellyCast.cmd({ cmd: 'navigate', text: 'details:e5' });
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:e5' });
 __drain();
-JellyCast.cmd({ cmd: 'playitem', text: 'e5' });
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'e5' });
 __drain();
 check(top() === 'player' && __http.join('\n').indexOf('/MediaSegments/e5') >= 0 && __http.join('\n').indexOf('startItemId=e5') >= 0, 'player: media segments + next episode loaded');
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(65000);
 check(__vis('p-skip') === 'visible' && __html('p-skip').indexOf('Pomi') >= 0, 'intro (ask to skip): "Pomin ..." prompt at 1:05: ' + __html('p-skip'));
 __calls = [];
-JellyCast.key({ keyCode: ENTER }); __drain();
+SamsungMapleFin.key({ keyCode: ENTER }); __drain();
 check(__vis('p-skip') === 'hidden' && __calls.join(',').indexOf('main/2.ts') >= 0, 'OK on the prompt skips to the intro end (2:00 = segment 2): ' + __calls.join(',').substring(0, 120));
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(2000);
 // scenes: OSD -> DOWN -> RIGHT "Sceny" -> OK -> second chapter (3:20)
-JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: DOWN }); JellyCast.key({ keyCode: RIGHT }); JellyCast.key({ keyCode: ENTER });
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: DOWN }); SamsungMapleFin.key({ keyCode: RIGHT }); SamsungMapleFin.key({ keyCode: ENTER });
 check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('Akcja') >= 0, 'OSD "Sceny" opens the chapter list');
 __calls = [];
-JellyCast.key({ keyCode: DOWN }); JellyCast.key({ keyCode: ENTER }); __drain();
+SamsungMapleFin.key({ keyCode: DOWN }); SamsungMapleFin.key({ keyCode: ENTER }); __drain();
 check(__calls.join(',').indexOf('main/3.ts') >= 0, 'chapter "Akcja" -> seek to 3:20 (segment 3): ' + __calls.join(',').substring(0, 120));
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(201000);
 __calls = [];
@@ -561,10 +561,10 @@ JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(331000);
 __drain(); // time passes: the OSD hides (focus back on the progress bar)
 JCPlayer.OnCurrentPlayTime(580000);
 check(__vis('p-skip') === 'visible', 'outro: prompt shown');
-JellyCast.key({ keyCode: RETURN });
+SamsungMapleFin.key({ keyCode: RETURN });
 check(__vis('p-skip') === 'hidden' && top() === 'player', 'RETURN only dismisses the prompt (still playing)');
 __http = [];
-JellyCast.key({ keyCode: RETURN }); __drain();
+SamsungMapleFin.key({ keyCode: RETURN }); __drain();
 check(top() === 'details' && desc().indexOf('e6') >= 0, 'stop in the end credits -> next episode details (Play focused): ' + desc());
 check(__http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0, 'stop reported (full position -> the server marks it watched)');
 key(RETURN);
@@ -572,11 +572,11 @@ check(top() === 'details' && desc().indexOf('e5') >= 0, 'RETURN from the next ep
 
 // Settings -> "Play next episode automatically": an episode that played to its end opens the next one's
 // details with a countdown; RETURN cancels it (nothing plays)
-JellyCast.subs.settings.autoNext = true;
-JellyCast.cmd({ cmd: 'playitem', text: 'e5' });
+SamsungMapleFin.subs.settings.autoNext = true;
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'e5' });
 __drain();
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
-JellyCast.key({ keyCode: 14 }); JellyCast.key({ keyCode: 29443 }); // "9" = 90 % (segment 9), OK
+SamsungMapleFin.key({ keyCode: 14 }); SamsungMapleFin.key({ keyCode: 29443 }); // "9" = 90 % (segment 9), OK
 __drainTo(100);
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(5000);
 __calls = [];
@@ -584,9 +584,9 @@ JCPlayer.OnRenderingComplete(); // the last segment ended
 __drainTo(100);
 check(top() === 'details' && desc().indexOf('e6') >= 0 && __vis('toast') === 'visible' && __html('toast-msg').indexOf('Nast') === 0, 'auto next: the ended episode opens the next one with a countdown: ' + desc() + ' / ' + __html('toast-msg'));
 __http = [];
-JellyCast.key({ keyCode: 88 });
+SamsungMapleFin.key({ keyCode: 88 });
 __drain();
 check(top() === 'details' && __vis('toast') === 'hidden' && __http.join('\n').indexOf('/Items/e6/PlaybackInfo') < 0, 'RETURN cancels the countdown: nothing plays');
-JellyCast.subs.settings.autoNext = false;
+SamsungMapleFin.subs.settings.autoNext = false;
 
 if (__fail) print('FAILED ' + __fail); else print('OK');

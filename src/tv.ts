@@ -1,6 +1,6 @@
-// TV entry (bundled to dist/app.js as the global `JellyCast`). Loading the bundle has no side
-// effects; tv/index.html calls JellyCast.boot() from body onload, and the key anchor calls
-// JellyCast.key(event).
+// TV entry (bundled to dist/app.js as the global `SamsungMapleFin`). Loading the bundle has no side
+// effects; tv/index.html calls SamsungMapleFin.boot() from body onload, and the key anchor calls
+// SamsungMapleFin.key(event).
 import './ui/app.css';
 import { app } from './app';
 import { boot as bootApp, debugCommand, keyEvent, mirrorChunk } from './main';
@@ -21,7 +21,7 @@ export function key(ev: { keyCode: number }): void {
   keyEvent(ev);
 }
 
-/** for remote eval: JellyCast.app.stack, JellyCast.cmd({cmd: 'mode', text: 'segments'}) ... */
+/** for remote eval: SamsungMapleFin.app.stack, SamsungMapleFin.cmd({cmd: 'mode', text: 'segments'}) ... */
 /** subtitle engine for tests / remote debugging */
 export const subs = { load: loadSubs, cueIndex: cueIndex, cueLines: cueLines, focus: subsFocus, applyMethod: applySubMethod, isText: isTextSub, profiles: subtitleProfiles, settings: settings };
 

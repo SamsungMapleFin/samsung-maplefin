@@ -52,8 +52,8 @@ Written by `tools/manifest.mjs` after `vite build`:
 
 ## What the shell does (shell/shell.js)
 
-1. Reads the server address from the app's settings file (`<widget id>/settings.json`, key `jellycast`
-   → `server`). No server yet (first run) → run the bundled copy.
+1. Reads the server address from the app's settings file (`<widget id>/settings.json`, key `settings`, or `jellycast`
+   as written by app versions up to 0.5.29 → `server`). No server yet (first run) → run the bundled copy.
 2. Reads `<widget id>/update.json` = `{"pending":"", "lastGood":"", "bad":[...]}`.
    If `pending` is set, the previous run loaded that remote version and it never reported "booted":
    it is added to `bad` (never loaded again) and the bundled copy runs.

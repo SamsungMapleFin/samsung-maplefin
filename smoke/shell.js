@@ -10,16 +10,16 @@ check(scripts().indexOf('app.js') === 0 && S.source === 'bundled', 'no server: b
 
 // 2. server with a newer app version -> remote copy, "pending" stored
 __head.childNodes = []; S.started = false;
-__files['JellyCast/settings.json'] = '{"jellycast":"{\\"server\\":\\"http://jellyfin.test:8096\\"}"}';
+__files['SamsungMapleFin/settings.json'] = '{"settings":"{\\"server\\":\\"http://jellyfin.test:8096\\"}"}';
 __route(/SamsungMapleFin\/App\/manifest\.json/, '{"version":"9.9.9","minShell":1,"files":{}}');
 S.start(); __drain();
 check(scripts().indexOf('http://jellyfin.test:8096/SamsungMapleFin/App/app.js?v=9.9.9') >= 0 && S.source === 'server', 'newer server version loaded: ' + scripts());
-check(__files['JellyCast/update.json'].indexOf('"pending":"9.9.9"') >= 0, 'pending version stored before booting it');
+check(__files['SamsungMapleFin/update.json'].indexOf('"pending":"9.9.9"') >= 0, 'pending version stored before booting it');
 
 // 3. next start without "booted" (crash) -> that version is bad, bundled copy
 __head.childNodes = []; S.started = false;
 S.start(); __drain();
-check(S.source === 'bundled' && __files['JellyCast/update.json'].indexOf('"bad":["9.9.9"') >= 0, 'crashed remote version marked bad, bundled used: ' + __files['JellyCast/update.json']);
+check(S.source === 'bundled' && __files['SamsungMapleFin/update.json'].indexOf('"bad":["9.9.9"') >= 0, 'crashed remote version marked bad, bundled used: ' + __files['SamsungMapleFin/update.json']);
 
 // 4. minShell too high -> bundled
 __head.childNodes = []; S.started = false;

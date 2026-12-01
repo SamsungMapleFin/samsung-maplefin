@@ -32,7 +32,7 @@ function run(label, args, bin = JS) {
   return ok;
 }
 
-const a = run('load ' + DIST, ['-e', PRE, '-f', STUBS, '-f', BUNDLE, '-e', 'if (typeof JellyCast.boot != "function") throw "no JellyCast.boot"; __drain(); print("OK")']);
+const a = run('load ' + DIST, ['-e', PRE, '-f', STUBS, '-f', BUNDLE, '-e', 'if (typeof SamsungMapleFin.boot != "function") throw "no SamsungMapleFin.boot"; __drain(); print("OK")']);
 const sh = existsSync(DIST + 'shell.js') ? run('shell ' + DIST, ['-e', PRE, '-f', STUBS, '-f', 'smoke/tv-stubs.js', '-f', DIST + 'shell.js', '-f', 'smoke/shell.js']) : true;
 const b = LOAD_ONLY ? true : run('boot scenario ' + DIST, ['-e', PRE, '-f', STUBS, '-f', 'smoke/tv-stubs.js', '-f', BUNDLE, '-f', 'smoke/scenario.js']);
 
@@ -49,7 +49,7 @@ try {
   hasQemu = false;
 }
 if (existsSync(RUNJS) && hasQemu) {
-  c = run('libJs.so (TV engine, qemu) load ' + DIST, ['-e', PRE, '-f', STUBS, '-f', BUNDLE, '-e', 'if (typeof JellyCast.boot != "function") throw "no JellyCast.boot"; __drain(); print("OK")'], RUNJS);
+  c = run('libJs.so (TV engine, qemu) load ' + DIST, ['-e', PRE, '-f', STUBS, '-f', BUNDLE, '-e', 'if (typeof SamsungMapleFin.boot != "function") throw "no SamsungMapleFin.boot"; __drain(); print("OK")'], RUNJS);
   d = LOAD_ONLY ? true : run('libJs.so (TV engine, qemu) boot scenario ' + DIST, ['-e', PRE, '-f', STUBS, '-f', 'smoke/tv-stubs.js', '-f', BUNDLE, '-f', 'smoke/scenario.js'], RUNJS);
 } else console.log('[sm16] libJs.so (TV engine) step skipped: ' + (existsSync(RUNJS) ? 'no qemu-arm' : RUNJS + ' missing'));
 process.exit(a && b && c && d && sh ? 0 : 1);

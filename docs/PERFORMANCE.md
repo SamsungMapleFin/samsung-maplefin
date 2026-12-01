@@ -1,6 +1,6 @@
-# JellyCast rendering performance on the Samsung LE37C650 (Maple 5.1)
+# SamsungMapleFin rendering performance on the Samsung LE37C650 (Maple 5.1)
 
-How the numbers were measured: on the TV, using the scripts in `bench/` and the in-app `JellyCast.cmd({cmd:'bench'})`. Each number is the time until the next timer tick after a change, because Maple lays out and paints before it runs timers. The timer tick itself is about 52 ms.
+How the numbers were measured: on the TV, using the scripts in `bench/` and the in-app `SamsungMapleFin.cmd({cmd:'bench'})`. Each number is the time until the next timer tick after a change, because Maple lays out and paints before it runs timers. The timer tick itself is about 52 ms.
 
 ## Measured (TV)
 
@@ -68,6 +68,6 @@ How the numbers were measured: on the TV, using the scripts in `bench/` and the 
 | Player OSD: time update | once per second while visible | |
 
 ## In-app bench
-`JellyCast.cmd({cmd:'bench'})` runs the DOM micro-tests plus canvas tests (full vs strip canvas, two canvases in one tick, `clip()` vs mask PNG for rounded corners, gradient vs PNG, `shadowBlur`, rgba fill, `fillText` with Polish characters). Read the results with `JellyCast.cmd({cmd:'benchres'})` or the `bench` log lines.
+`SamsungMapleFin.cmd({cmd:'bench'})` runs the DOM micro-tests plus canvas tests (full vs strip canvas, two canvases in one tick, `clip()` vs mask PNG for rounded corners, gradient vs PNG, `shadowBlur`, rgba fill, `fillText` with Polish characters). Read the results with `SamsungMapleFin.cmd({cmd:'benchres'})` or the `bench` log lines.
 
 In desktop Chrome every test settles in about 4 ms, so only the TV numbers mean anything.

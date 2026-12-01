@@ -1,6 +1,6 @@
 import { IMG } from './config';
-// In-app DOM rendering micro-benchmarks (remote: JellyCast.cmd({cmd: 'bench'}); results as 'bench'
-// log lines and via JellyCast.cmd({cmd: 'benchres'})). Port of bench/micro.js: each op is applied,
+// In-app DOM rendering micro-benchmarks (remote: SamsungMapleFin.cmd({cmd: 'bench'}); results as 'bench'
+// log lines and via SamsungMapleFin.cmd({cmd: 'benchres'})). Port of bench/micro.js: each op is applied,
 // then we wait for the next timer tick - on Maple layout + paint run before timers, so the tick
 // latency approximates the op's render cost. See docs/PERFORMANCE.md for reference numbers.
 import { log } from './debug';

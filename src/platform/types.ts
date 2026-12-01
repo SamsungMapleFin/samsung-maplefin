@@ -80,7 +80,7 @@ export interface Platform {
   /** receives every remote key; return true if the app handled it (blocks TV default action) */
   onKey(cb: (k: Key) => boolean): void;
   /**
-   * raw key event from the focused key anchor (<a onkeydown="JellyCast.key(event)">), the only
+   * raw key event from the focused key anchor (<a onkeydown="SamsungMapleFin.key(event)">), the only
    * place keys arrive on the TV; translated to Key and passed to the onKey callback
    */
   keyEvent(ev: { keyCode: number; preventDefault?: () => void }): void;

@@ -52,7 +52,9 @@ export const SEGMENT_TYPES = ['Intro', 'Recap', 'Commercial', 'Preview', 'Outro'
 export type SubMethod = 'text' | 'burn' | 'auto';
 export const SUB_METHODS: SubMethod[] = ['text', 'auto', 'burn'];
 
-const KEY = 'jellycast';
+const KEY = 'settings';
+/** the key of app versions up to 0.5.29 (old project name): read when there is no new one, never written */
+const OLD_KEY = 'jellycast';
 
 // module-level object (no closures over locals: see device notes)
 export const settings: Settings = {
@@ -81,7 +83,7 @@ const S = { storage: null as Storage | null };
 
 export function loadSettings(storage: Storage): void {
   S.storage = storage;
-  const raw = storage.get(KEY);
+  const raw = storage.get(KEY) || storage.get(OLD_KEY);
   if (!raw) return;
   let o: { [k: string]: unknown };
   try {

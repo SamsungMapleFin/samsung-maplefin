@@ -47,7 +47,7 @@ def jf_stream_url(item_id, start_sec=0.0):
          "MaxAudioChannels": "2", "MaxWidth": PROFILE["maxw"], "VideoBitrate": PROFILE["bitrate"],
          "Profile": PROFILE["profile"], "Level": PROFILE["level"], "MaxVideoBitDepth": "8",
          "AllowVideoStreamCopy": PROFILE["copy"], "AllowAudioStreamCopy": "false",
-         "DeviceId": "jellycast-tv", "PlaySessionId": "jc%d" % int(time.time() * 1000), "api_key": jf_token()}
+         "DeviceId": "samsungmaplefin-debug", "PlaySessionId": "smf%d" % int(time.time() * 1000), "api_key": jf_token()}
     if start_sec:
         q["StartTimeTicks"] = str(int(start_sec * 10_000_000))
     return "%s/Videos/%s/stream.ts?%s" % (JF, item_id, urllib.parse.urlencode(q))

@@ -1,6 +1,6 @@
 // Dev: `vite` serves index.html = desktop emulator (src/emu.ts, ESM, modern browser).
 // Build: lib-mode IIFE of src/tv.ts -> Babel (ES3, ie 6 target) -> terser (ie8) -> polyfills
-// prepended raw -> dist/app.js (global `SamsungMapleFin`, aliases `MapleFin` + `JellyCast`), dist/app.css, dist/index.html (tv/index.html).
+// prepended raw -> dist/app.js (global `SamsungMapleFin`, alias `MapleFin`), dist/app.css, dist/index.html (tv/index.html).
 // Same toolchain as /home/lte/hobby/samsung/toolchain/es3tool (proven on SpiderMonkey 1.6).
 import { defineConfig } from 'vite';
 import { transformAsync } from '@babel/core';
@@ -85,8 +85,8 @@ function es3({ minify: doMinify = true } = {}) {
         });
         js = m.code;
       }
-      // aliases: the installed loader calls JellyCast.boot/cmd/shutdown
-      js += '\n;var MapleFin = SamsungMapleFin; var JellyCast = SamsungMapleFin;\n';
+      // alias of the 0.2-era name
+      js += '\n;var MapleFin = SamsungMapleFin;\n';
       return { code: process.env.ES3_NOPOLY ? js : POLYFILLS + '\n;\n' + js, map: null };
     },
   };

@@ -15,7 +15,7 @@ import { fixture } from './fixtures';
 
 type Step = [number, () => void];
 
-const W = window as unknown as { JellyCast: unknown; SamsungMapleFin: unknown; __galleryReady: boolean; __galleryStates: string[] };
+const W = window as unknown as { SamsungMapleFin: unknown; __galleryReady: boolean; __galleryStates: string[] };
 
 function k(name: string): () => void {
   return () => debugCommand({ cmd: 'key', text: name });
@@ -126,7 +126,7 @@ class FakeXHR {
 // ---- stored settings for this state ----
 const st = STATES[state] || STATES.home;
 localStorage.setItem(
-  'jc.jellycast',
+  'smf.settings',
   JSON.stringify(
     st.login
       ? { server: FX, token: 'tok', userId: 'u1', userName: 'Tester', deviceId: 'GALLERY', streamMode: 'auto', lang: lang, servers: [FX] }
@@ -170,7 +170,6 @@ config.bridge = '';
 config.bootDelayMs = 0;
 config.useImageViewer = true;
 const api = { key: keyEvent, cmd: debugCommand, app: app };
-W.JellyCast = api;
 W.SamsungMapleFin = api;
 boot(platform);
 

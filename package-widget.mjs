@@ -42,7 +42,7 @@ const CONFIG = `<?xml version="1.0" encoding="UTF-8"?>
 	<width itemtype="string">960</width>
 	<height itemtype="string">540</height>
 	<author itemtype="group">
-		<name itemtype="string">jellycast</name>
+		<name itemtype="string">SamsungMapleFin</name>
 		<email itemtype="string"/>
 		<link itemtype="string"/>
 		<organization itemtype="string"/>

@@ -1,4 +1,4 @@
-# JellyCast status
+# SamsungMapleFin status
 
 ## 0.5.29 (BUILT, green; NOT verified on a TV yet)
 
@@ -168,10 +168,10 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
   - the end time instead of "remaining".
 - **Debug texts in English:** play info panel, logs, flags.
 - **Rename:**
-  - clientName / global `SamsungMapleFin` (aliases `MapleFin`, `JellyCast`);
+  - clientName / global `SamsungMapleFin` (alias `MapleFin`);
   - wordmark Samsung·Maple·Fin;
   - new maple-leaf logo;
-  - plugin probe `/SamsungMapleFin/Info` then `/JellyCast/Info` (`streamEnv.pluginBase` used for Hls / Trickplay URLs).
+  - plugin probe `/SamsungMapleFin/Info` (`streamEnv.pluginBase` used for Hls / Trickplay URLs).
 - **Known flaky check:** "second backdrop only after the first one finished" occasionally fails on the host SM1.6 (real-clock timing); it passes on rerun and in libJs.so.
 
 ### 0.5.19 (BUILT, green): position-first subtitles + subtitle method setting
@@ -205,11 +205,11 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
   - s1's image is cleared before m1's is loaded.
 
 ### 0.5.16 follow-up (green): no full plugin playlist in JS
-- **Plugin HLS warm-up:** only when the plugin has `start-sec` (0.1.4: `JcInfo=1` = ~200 B, tag + first short segment URL). Without it (old plugin, Jellyfin's own `hls` modes) there is no warm-up. `getText()` refuses any `/JellyCast/Hls/` playlist without `JcInfo=1`.
+- **Plugin HLS warm-up:** only when the plugin has `start-sec` (0.1.4: `SmfInfo=1` = ~200 B, tag + first short segment URL). Without it (old plugin, Jellyfin's own `hls` modes) there is no warm-up. `getText()` refuses any `/JellyCast/Hls/` playlist without `SmfInfo=1`.
 - **Cheap parsing:** `parsePlaylist` (segments mode, plain Jellyfin) and `firstUri` are single indexOf line walks: no `split`, and no regex over the whole text.
 - **Smoke:**
-  - plugin start 0: `JcInfo=1`, then the short first segment, then `Play()`;
-  - an end-of-run check that no GET of a plugin `.m3u8` without `JcInfo=1` happened in the whole scenario.
+  - plugin start 0: `SmfInfo=1`, then the short first segment, then `Play()`;
+  - an end-of-run check that no GET of a plugin `.m3u8` without `SmfInfo=1` happened in the whole scenario.
 
 ### 0.5.15 (BUILT, green): async warm-up before the blocking native Play()
 - **Warm-up** (plugin / native HLS without ResumePlay, the trimmed resume playlist, and every segments-mode `playAt`, i.e. start + seeks):
@@ -292,7 +292,7 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
 - **Trickplay:**
   - Needs the plugin feature `trickplay-thumb` plus the item's `Trickplay` field (`api.item` now asks for `Fields=Trickplay`). Items opened from Home rows have no `Trickplay` field, so the player fetches the item once.
   - Uses the smallest width.
-  - `/JellyCast/Trickplay/{id}/{w}/{idx}.jpg?MediaSourceId&w&h&tx&ty&ApiKey` with idx = floor(target ms / Interval), clamped. The sheets are never loaded.
+  - `/SamsungMapleFin/Trickplay/{id}/{w}/{idx}.jpg?MediaSourceId&w&h&tx&ty&ApiKey` with idx = floor(target ms / Interval), clamped. The sheets are never loaded.
   - The thumb is shown above the marker after the target rests 300 ms. One load in flight (polled via `complete`); the src is released on cancel / commit.
 - `stream.ts`: only the `pluginTrickplay` feature flag was added; the coordinator's 0.5.3 start / ResumePlay logic is unchanged.
 
@@ -308,11 +308,11 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
 
 (Previous 0.3.1 status kept below for reference.)
 
-# JellyCast status
+# SamsungMapleFin status
 
 ## 0.3.1: safe / diagnosable build (READY)
 
-- **Release:** `release/JellyCast_0.3.1_Europe_20261128.zip` (164,598 bytes) + `release/widgetlist.xml`. Not copied to Caddy.
+- **Release:** the 0.3.1 widget zip (164,598 bytes) + `release/widgetlist.xml`. Not copied to Caddy.
 - **Checks:** `npm run build` passes: typecheck, ES3, CSS, SpiderMonkey 1.6 load + boot scenario, and the same two runs in the TV's own libJs.so under qemu (`emu/run-js.sh`; skipped if missing).
 - **Safe defaults:**
   - `useImageViewer`=false; the `<object>` is not even in the page.
@@ -326,7 +326,7 @@ Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the T
 
 ## Bisect plan for the TV (one step at a time, watch the hb lines)
 
-Set flags with `jc.py eval "JellyCast.cmd({cmd:'flags', text:'...'})"`. They apply immediately and persist. `lazyCanvases` and `bootDelayMs` need a widget restart.
+Set flags with `jc.py eval "SamsungMapleFin.cmd({cmd:'flags', text:'...'})"`. They apply immediately and persist. `lazyCanvases` and `bootDelayMs` need a widget restart.
 
 Undo everything: `text:'reset'`, then restart the widget.
 

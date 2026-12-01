@@ -98,7 +98,7 @@ Loader.exec = function (c) {
     else if (c.cmd === 'boot') r = Loader.bootApp();
     else if (c.cmd === 'mode') { Loader.mode = c.text; Loader.writeFile('mode.txt', c.text); r = 'mode=' + c.text; }
     else if (c.cmd === 'exit') { Loader.widgetAPI.sendExitEvent(); }
-    else if (window.JellyCast && JellyCast.cmd) r = String(JellyCast.cmd(c));
+    else if (window.SamsungMapleFin && SamsungMapleFin.cmd) r = String(SamsungMapleFin.cmd(c));
     else r = 'unknown ' + c.cmd;
   } catch (e) { r = 'EXC ' + e; }
   Loader.log('result', (c.id || '') + ' ' + c.cmd + ': ' + r);
@@ -115,7 +115,7 @@ Loader.load = function (url) {
     document.getElementsByTagName('head')[0].appendChild(l);
   }
   Loader.crumb('load ' + url);
-  window.JellyCast = undefined;
+  window.SamsungMapleFin = undefined;
   var s = document.createElement('script');
   s.type = 'text/javascript';
   s.src = url;
@@ -125,8 +125,8 @@ Loader.load = function (url) {
   return 'loading ' + url;
 };
 Loader.waitLoaded = function () {
-  if (window.JellyCast && JellyCast.boot) {
-    Loader.crumb('loaded app ' + (JellyCast.config ? JellyCast.config.version : '?') + ' in ' + (new Date().getTime() - Loader.loadT0) + ' ms');
+  if (window.SamsungMapleFin && SamsungMapleFin.boot) {
+    Loader.crumb('loaded app ' + (SamsungMapleFin.config ? SamsungMapleFin.config.version : '?') + ' in ' + (new Date().getTime() - Loader.loadT0) + ' ms');
     if (Loader.autoBoot) Loader.bootApp();
     return;
   }
@@ -135,19 +135,19 @@ Loader.waitLoaded = function () {
 };
 
 Loader.bootApp = function () {
-  if (!window.JellyCast) return 'app not loaded';
+  if (!window.SamsungMapleFin) return 'app not loaded';
   Loader.crumb('boot app');
   Loader.appStarted = true;
   var ld = document.getElementById('ld');
   if (ld) ld.style.display = 'none';
-  JellyCast.boot();
+  SamsungMapleFin.boot();
   Loader.crumb('app booted');
   return 'booted';
 };
 
 Loader.key = function (ev) {
   ev = ev || window.event;
-  if (Loader.appStarted && window.JellyCast && JellyCast.key) { JellyCast.key(ev); return; }
+  if (Loader.appStarted && window.SamsungMapleFin && SamsungMapleFin.key) { SamsungMapleFin.key(ev); return; }
   var k = ev.keyCode;
   Loader.log('key', k);
   var t = Loader.tvKey;

@@ -240,7 +240,7 @@ export const api = {
   /** set by the app from Platform.deviceName() */
   deviceName: 'Samsung TV',
 
-  /** JellyCast server plugin probe: resolves on 200, rejects otherwise */
+  /** SamsungMapleFin server plugin probe: resolves on 200, rejects otherwise */
   pluginInfo(base: string): Promise<unknown> {
     return call('GET', base + '/Info');
   },

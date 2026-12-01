@@ -24,7 +24,7 @@ export interface StreamInfo {
   canJump: boolean;
   /** pass startSec to the player (ResumePlay) instead of encoding it into the URL */
   playerStartSec: number;
-  /** plugin trimmed the playlist: read #EXT-X-JELLYCAST-START for the exact offsetSec */
+  /** plugin trimmed the playlist: read #EXT-X-SMF-START for the exact offsetSec */
   startTag?: boolean;
   /** 'segments' mode: path is a main.m3u8 the app plays segment by segment */
   segments: boolean;
@@ -55,11 +55,11 @@ export function setParam(url: string, key: string, value: string | number): stri
 export const streamEnv = {
   /** null = not probed yet */
   plugin: null as boolean | null,
-  /** plugin 0.1.1+: main.m3u8?JcStartSec=N trims the playlist (fast resume, no ResumePlay freeze) */
+  /** plugin 0.1.1+: main.m3u8?SmfStartSec=N trims the playlist (fast resume, no ResumePlay freeze) */
   pluginStart: false,
-  /** route prefix of the server plugin that answered: '/SamsungMapleFin' (0.2+) or '/JellyCast' (older) */
+  /** route prefix of the server plugin (0.2+) */
   pluginBase: '/SamsungMapleFin',
-  /** plugin feature 'trickplay-thumb': /JellyCast/Trickplay/{id}/{width}/{index}.jpg = one cropped thumbnail */
+  /** plugin feature 'trickplay-thumb': /SamsungMapleFin/Trickplay/{id}/{width}/{index}.jpg = one cropped thumbnail */
   pluginTrickplay: false,
   nativeHls: true,
 };
@@ -71,19 +71,9 @@ export function activeMode(): StreamMode {
   return streamEnv.plugin && streamEnv.nativeHls ? 'plugin' : 'segments';
 }
 
-/** GET /JellyCast/Info: 200 -> server plugin available ('auto' then uses 'plugin') */
+/** GET /SamsungMapleFin/Info: 200 -> server plugin available ('auto' then uses 'plugin') */
 export function detectPlugin(): Promise<boolean> {
   return api.pluginInfo('/SamsungMapleFin').then(
-    (info: unknown) => {
-      streamEnv.pluginBase = '/SamsungMapleFin';
-      return info;
-    },
-    () =>
-      api.pluginInfo('/JellyCast').then((info: unknown) => {
-        streamEnv.pluginBase = '/JellyCast';
-        return info;
-      }),
-  ).then(
     (info: unknown) => {
       streamEnv.plugin = true;
       const f: string[] | undefined = info ? (info as { Features?: string[] }).Features : undefined;
@@ -183,7 +173,7 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
   }
 
   if (activeMode() === 'plugin') {
-    // JellyCast server plugin: same parameters as Jellyfin's /Videos/{id}/main.m3u8, served as a
+    // SamsungMapleFin server plugin: same parameters as Jellyfin's /Videos/{id}/main.m3u8, served as a
     // native-HLS-compatible playlist. TV native HLS: AAC stereo only (for now), short segments.
     const tu = ms.TranscodingUrl || '';
     let p = tu
@@ -220,8 +210,8 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     base.path = p;
     if (startSec > 0 && streamEnv.pluginStart) {
       // the plugin drops the segments before startSec; the exact start time comes back in the
-      // playlist's #EXT-X-JELLYCAST-START tag (the player screen reads it before Play)
-      p = setParam(p, 'JcStartSec', Math.floor(startSec));
+      // playlist's #EXT-X-SMF-START tag (the player screen reads it before Play)
+      p = setParam(p, 'SmfStartSec', Math.floor(startSec));
       base.path = p;
       base.offsetSec = startSec;
       base.playerStartSec = 0;

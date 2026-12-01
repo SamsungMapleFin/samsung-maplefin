@@ -120,7 +120,7 @@ __els['pluginObjectNNavi'].SetBannerState = function (s) { __calls.push('nnavi b
 __el('object', 'pluginObjectNetwork').GetMAC = function () { return '001122334455'; };
 __el('object', 'pluginObjectTVMW');
 
-var curWidget = { id: 'JellyCast' };
+var curWidget = { id: 'SamsungMapleFin' };
 var Common = { API: {
   Widget: function () {
     // like the widget manager: 'ready' is handled later and registers the full-widget keys

@@ -206,8 +206,9 @@ function ensureRoot(): void {
     '</div>' +
     '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
     '<div id="p-skip" class="btnf" style="left:718px;top:330px;width:210px;height:44px;visibility:hidden;z-index:4"></div>' +
-    '<div id="p-busy" style="left:350px;top:300px;width:260px;height:52px;visibility:hidden;z-index:4">' + asset('busy', 0, 0, 260, 52) +
-    '<div id="p-busyt" class="t c s18 c1" style="left:0px;top:15px;width:260px;height:23px"></div></div>';
+    // a pill as wide as its text: the browser sizes the table; the round ends come from busy.png
+    '<div id="p-busy" style="left:0px;top:300px;width:960px;height:52px;visibility:hidden;z-index:4">' +
+    '<table class="pill" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="pl"></td><td id="p-busyt" class="pm s18 c1"></td><td class="pr"></td></tr></table></div>';
   P.root = r;
 }
 
@@ -643,8 +644,8 @@ function warmup(gen: number, playlistUrl: string, text?: string, segUrl?: string
   let tPl = 0;
   const getText = function (url: string, known?: string): Promise<string> {
     if (known !== undefined) return Promise.resolve(known);
-    // never a full plugin playlist in JS (only the ~200 B JcInfo answer)
-    if (/\/(SamsungMapleFin|MapleFin|JellyCast)\/Hls\//.test(url) && url.indexOf('JcInfo=1') < 0) return Promise.resolve('');
+    // never a full plugin playlist in JS (only the ~200 B SmfInfo answer)
+    if (/\/(SamsungMapleFin|MapleFin)\/Hls\//.test(url) && url.indexOf('SmfInfo=1') < 0) return Promise.resolve('');
     return request('GET', url, {}, null, 30000).then((r) => r.text || '');
   };
   const findSeg: Promise<string> = segUrl
@@ -768,13 +769,13 @@ function start(startSec: number): void {
         // trimmed plugin playlist: exact start of its first segment (keyframe-aligned, <= startSec)
         const url = P.url.split('|')[0];
         const asked = startSec;
-        // JcInfo=1: only this fetch gets the #EXT-X-JELLYCAST-START tag (the TV's HLS parser rejects it)
-        return request('GET', url + '&JcInfo=1', {}, null, 20000).then(
+        // SmfInfo=1: only this fetch gets the #EXT-X-SMF-START tag (the TV's HLS parser rejects it)
+        return request('GET', url + '&SmfInfo=1', {}, null, 20000).then(
           (r) => {
             if (gen !== P.gen) return;
-            const m = /#EXT-X-JELLYCAST-START:([0-9.]+)/.exec(r.text || '');
+            const m = /#EXT-X-SMF-START:([0-9.]+)/.exec(r.text || '');
             const seq = /#EXT-X-MEDIA-SEQUENCE:([0-9]+)/.exec(r.text || '');
-            const hasParam = url.indexOf('JcStartSec=') >= 0;
+            const hasParam = url.indexOf('SmfStartSec=') >= 0;
             let resumeAt = 0;
             if (m) {
               s.offsetSec = parseFloat(m[1]);
@@ -784,7 +785,7 @@ function start(startSec: number): void {
               // NOT trimmed (old plugin / param lost): fall back to native ResumePlay on the full playlist
               s.offsetSec = 0;
               resumeAt = asked;
-              log('play', 'WARN resume: playlist NOT trimmed (HTTP ' + r.status + ', JcStartSec in url: ' + hasParam + ', seq ' + (seq ? seq[1] : '?') + ') -> ResumePlay ' + asked);
+              log('play', 'WARN resume: playlist NOT trimmed (HTTP ' + r.status + ', SmfStartSec in url: ' + hasParam + ', seq ' + (seq ? seq[1] : '?') + ') -> ResumePlay ' + asked);
               reportError('resume', new Error('playlist not trimmed'));
             }
             P.expectSec = asked;
@@ -809,11 +810,11 @@ function start(startSec: number): void {
       }
       P.expectSec = startSec;
       const pu = P.url.split('|')[0];
-      // plugin 0.1.4+: JcInfo=1 answers only the first segment (~200 B). A FULL playlist is never
+      // plugin 0.1.4+: SmfInfo=1 answers only the first segment (~200 B). A FULL playlist is never
       // fetched in JS (up to 900 KB: fetching/parsing it froze the TV for ~10 s): without the
       // feature (old plugin, Jellyfin's own HLS modes) there is no warm-up
       if (s.hls && !s.playerStartSec && streamEnv.pluginStart && pu.indexOf(streamEnv.pluginBase + '/Hls/') >= 0) {
-        return warmup(gen, pu + '&JcInfo=1').then(() => {
+        return warmup(gen, pu + '&SmfInfo=1').then(() => {
           if (gen !== P.gen) return;
           playNow(P.url, s.playerStartSec, s.container);
           report('start');
@@ -1687,7 +1688,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
   describe() {
     return P.state + ' ' + Math.round(P.posSec) + '/' + Math.round(P.durSec) + (P.stream ? ' ' + P.stream.method : '') + (P.seg ? ' seg ' + P.segIdx : '');
   },
-  // remote debug commands compatible with JellyCast 0.1's bridge API (jc.py play/pause/...)
+  // remote debug commands of the debug bridge API (jc.py play/pause/...)
   command(c) {
     switch (c.cmd) {
       case 'play':

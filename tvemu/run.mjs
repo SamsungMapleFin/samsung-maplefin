@@ -2,7 +2,7 @@
 // qemu-arm, see prepare.sh) against the fake Jellyfin (gallery fixtures: Blender open movies).
 //   npm run test:tv  [-- --dist dist] [--only name,name] [--tests tests] [--settings FILE] [--lang pl]
 // --tests: the test module (tvemu/<name>.mjs, default tests). --settings: a real server instead of the fake
-// one: an app settings file ({"jellycast": "<settings JSON>"}, e.g. a logged-in emulator's), whose server,
+// one: an app settings file ({"settings": "<settings JSON>"}, e.g. a logged-in emulator's), whose server,
 // token and user are used (tests get them as their second argument: { server, token, userId, get(path) }).
 // Env: TVEMU = the dir made by tvemu/prepare.sh (default ~/.cache/tvemu).
 // Output: tvemu/out/ = shots/<test>-<step>.png (real Maple frames), js.log (alerts + JS errors), hw.log,
@@ -22,7 +22,9 @@ const TVEMU = process.env.TVEMU || homedir() + '/.cache/tvemu';
 const DIST = APP + (opt('--dist', 'dist')).replace(/\/$/, '') + '/';
 const ONLY = opt('--only', '') ? opt('--only', '').split(',') : null;
 const { TESTS } = await import('./' + opt('--tests', 'tests') + '.mjs');
-const REAL = opt('--settings', '') ? JSON.parse(JSON.parse(readFileSync(opt('--settings', ''), 'utf8')).jellycast) : null;
+/** the app's settings in its settings file ('jellycast': app <= 0.5.29) */
+const settingsOf = (o) => JSON.parse(o.settings || o.jellycast);
+const REAL = opt('--settings', '') ? settingsOf(JSON.parse(readFileSync(opt('--settings', ''), 'utf8'))) : null;
 const LANG = opt('--lang', 'en');
 // --site: screenshots for the website / README: the fake server on port 8096 under the neutral name
 // http://jellyfin.local:8096 (an /etc/hosts entry in the guest), no key-anchor focus box in the corner
@@ -228,14 +230,14 @@ async function pump(ms) {
 }
 
 function installWidget(server, real) {
-  const d = W + '/user/JellyCast';
+  const d = W + '/user/SamsungMapleFin';
   rmSync(d, { recursive: true, force: true });
   mkdirSync(d, { recursive: true });
   cpSync(DIST, d, { recursive: true });
   // no curWidget host object in browser mode (touching it, even with typeof, silently aborts the script)
   for (const f of readdirSync(d)) {
     if (!f.endsWith('.js')) continue;
-    writeFileSync(d + '/' + f, readFileSync(d + '/' + f, 'utf8').replace(/curWidget\.id/g, '"JellyCast"'));
+    writeFileSync(d + '/' + f, readFileSync(d + '/' + f, 'utf8').replace(/curWidget\.id/g, '"SamsungMapleFin"'));
   }
   const api = W + '/emu-api';
   rmSync(api, { recursive: true, force: true });
@@ -260,13 +262,13 @@ function installWidget(server, real) {
   writeFileSync(d + '/index-emu.html', html);
   // logged in to the fake server; no ImageViewer: the emulator has no such plugin and the first call on
   // its <object> blocks Maple's JS thread for good
-  const c = TVEMU + '/root/mtd_rwcommon/common/JellyCast';
+  const c = TVEMU + '/root/mtd_rwcommon/common/SamsungMapleFin';
   rmSync(c, { recursive: true, force: true });
   mkdirSync(c, { recursive: true });
   const s = real
     ? { server: real.server, token: real.token, userId: real.userId, userName: real.userName, deviceId: real.deviceId || 'TVEMU', streamMode: 'auto', lang: LANG, servers: [real.server], pluginHint: true }
     : { server: server, token: 'tok', userId: 'u1', userName: 'Tester', deviceId: 'TVEMU', streamMode: 'auto', lang: LANG, servers: SITE ? [server, 'http://192.168.1.20:8096'] : [server], pluginHint: true };
-  writeFileSync(c + '/settings.json', JSON.stringify({ jellycast: JSON.stringify(s), flags: JSON.stringify({ useImageViewer: false }) }));
+  writeFileSync(c + '/settings.json', JSON.stringify({ settings: JSON.stringify(s), flags: JSON.stringify({ useImageViewer: false }) }));
 }
 
 function startTv() {
@@ -282,7 +284,7 @@ function startTv() {
       TVEMU_OUT: OUT,
       GUEST_CWD: '/mtd_exe',
       GUEST_PRELOAD: '/.emu/hwshim.so',
-      QEMU_OPTS: '-E ' + env + ',HWSHIM_APP=file:///mtd_down/widgets/user/JellyCast/index-emu.html',
+      QEMU_OPTS: '-E ' + env + ',HWSHIM_APP=file:///mtd_down/widgets/user/SamsungMapleFin/index-emu.html',
     }),
   });
 }

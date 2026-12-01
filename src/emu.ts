@@ -14,12 +14,11 @@ config.bridge = '';
 // 'auto' -> 'segments' here (no native HLS in the browser); forcing 'plugin' reports HLS unsupported
 config.streamMode = 'auto';
 
-// JellyCast.cmd({cmd:'navigate', text:'home'}) etc. from the devtools console = the bridge's remote commands
+// SamsungMapleFin.cmd({cmd:'navigate', text:'home'}) etc. from the devtools console = the bridge's remote commands
 const api = { key: keyEvent, boot: () => boot(emulator), cmd: debugCommand, app: app, mirror: mirrorChunk };
-const w = window as unknown as { JellyCast: unknown; MapleFin: unknown; SamsungMapleFin: unknown };
+const w = window as unknown as { MapleFin: unknown; SamsungMapleFin: unknown };
 w.SamsungMapleFin = api;
 w.MapleFin = api;
-w.JellyCast = api; // the TV loader and index.html still call JellyCast.*
 
 const logEl = document.getElementById('emu-log')!;
 function addLog(type: string, msg: string): void {
@@ -62,7 +61,7 @@ document.getElementById('emu-screen')!.addEventListener('mousedown', (e) => {
   emulator.focusAnchor();
 });
 (document.getElementById('emu-reset')!).addEventListener('click', () => {
-  localStorage.removeItem('jc.jellycast');
+  localStorage.removeItem('smf.settings');
   location.reload();
 });
 

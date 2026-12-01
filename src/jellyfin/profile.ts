@@ -1,5 +1,5 @@
 // DeviceProfile for the Samsung LE37C650 (2010 C-series, native "UNIPLAYER").
-// Built from the on-device capability test (jellycast/codectest.py, 2026-11-28):
+// Built from the on-device capability test (codectest.py, 2026-11-28):
 //   PLAY : TS/MP4/MKV/AVI/MOV/FLV containers; H.264 baseline..high up to 1080p30 (L5.1 accepted
 //          at 720p), 20 Mbit/s 1080p; MPEG-2 (ts, mpg); MPEG-4 ASP / Xvid (avi, mkv); MJPEG (avi);
 //          AAC-LC, AC3, E-AC3, MP3, MP2, PCM; 5.1 AAC/AC3/E-AC3 in TS.

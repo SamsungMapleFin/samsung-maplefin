@@ -60,15 +60,14 @@ export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => v
     done(true);
     return;
   }
-  const w = window as unknown as { SamsungMapleFinI18n?: { [k: string]: string } | undefined; JellyCastI18n?: { [k: string]: string } | undefined };
+  const w = window as unknown as { SamsungMapleFinI18n?: { [k: string]: string } | undefined };
   // a previous language file set the global: clear it so the poll waits for the new one
   w.SamsungMapleFinI18n = undefined;
-  w.JellyCastI18n = undefined;
   let finished = false;
   const finish = function (ok: boolean) {
     if (finished) return;
     finished = true;
-    const d = w.SamsungMapleFinI18n || w.JellyCastI18n;
+    const d = w.SamsungMapleFinI18n;
     if (ok && d) I.dict = d;
     else I.lang = 'en';
     done(ok && !!d);
@@ -92,7 +91,7 @@ export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => v
   let n = 0;
   const poll = function () {
     if (finished) return;
-    if (w.SamsungMapleFinI18n || w.JellyCastI18n) finish(true);
+    if (w.SamsungMapleFinI18n) finish(true);
     else if (++n > 25) finish(false);
     else setTimeout(poll, 100);
   };

@@ -1,6 +1,6 @@
 // DEBUG BUILD ONLY (release builds alias this module to debug-remote-off.ts): remote console through
 // the developer's bridge: log lines (/tv/event), state + a JS console (/tv/poll: the bridge queues
-// snippets, we eval them and post the result back). Same /tv/* protocol as JellyCast 0.1.
+// snippets, we eval them and post the result back). Same /tv/* protocol as the debug bridge.
 import { config } from './config';
 import { type DebugCommand, debugState, log, runCommand, setLogSink } from './debug';
 import { beacon, request } from './net';

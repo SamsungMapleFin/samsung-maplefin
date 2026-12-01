@@ -3,7 +3,7 @@
 /**
  * How the player gets the stream (see jellyfin/stream.ts resolveStreamUrl):
  *  - 'plugin'   : the SamsungMapleFin Jellyfin server plugin is installed (GET /SamsungMapleFin/Info,
- *                 older /JellyCast/Info): its HLS playlist + '|COMPONENT=HLS' for the TV's NATIVE
+ *                 /SamsungMapleFin/Info): its HLS playlist + '|COMPONENT=HLS' for the TV's NATIVE
  *                 HLS player -> seamless playback
  *  - 'segments' : without the plugin: direct play when possible, otherwise Jellyfin's HLS VOD
  *                 playlist (main.m3u8) is fetched by the app and its TS segments are played one after
@@ -52,7 +52,7 @@ export const config = {
   osdHideMs: 4000,
   /** library grid page size (multiple of the grid's column count) */
   libraryPageSize: 42,
-  // ---- runtime flags (JellyCast.config.<flag>; JellyCast.cmd({cmd:'flags', text:'a=1,b=2'}) sets AND
+  // ---- runtime flags (SamsungMapleFin.config.<flag>; SamsungMapleFin.cmd({cmd:'flags', text:'a=1,b=2'}) sets AND
   //      persists, text:'reset' clears) ----
   /** hardware backdrop via the ImageViewer plugin (plain dark page when off or when it fails) */
   useImageViewer: true,

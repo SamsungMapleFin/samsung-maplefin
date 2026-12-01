@@ -68,7 +68,8 @@ var SamsungMapleFinShell = {
 
   function server() {
     var o = parse(readFile('settings.json'));
-    var s = o && o.jellycast ? parse(o.jellycast) : null;
+    var v = o ? o.settings || o.jellycast : null; // 'jellycast': app <= 0.5.29
+    var s = v ? parse(v) : null;
     return s && s.server ? String(s.server) : '';
   }
 

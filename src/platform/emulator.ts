@@ -2,7 +2,7 @@
 // Desktop emulator of the TV platform: <video> behind the UI (mpegts.js for MPEG-TS),
 // keyboard / on-screen remote as the TV remote, localStorage as storage.
 // Emulates the TV key quirk: keys reach the app only through the focused key anchor
-// (<a id="anchor" onkeydown="JellyCast.key(event)"> with content and a non-zero box).
+// (<a id="anchor" onkeydown="SamsungMapleFin.key(event)"> with content and a non-zero box).
 import { log } from '../debug';
 import type { Backdrop, Key, PlayHint, Platform, Player, PlayerEvents, Storage } from './types';
 
@@ -173,15 +173,15 @@ const backdrop: Backdrop = {
 const storage: Storage = {
   get(key: string) {
     try {
-      return window.localStorage.getItem('jc.' + key);
+      return window.localStorage.getItem('smf.' + key);
     } catch (e) {
       return null;
     }
   },
   set(key: string, value: string | null) {
     try {
-      if (value === null) window.localStorage.removeItem('jc.' + key);
-      else window.localStorage.setItem('jc.' + key, value);
+      if (value === null) window.localStorage.removeItem('smf.' + key);
+      else window.localStorage.setItem('smf.' + key, value);
     } catch (e) {
       /* ignore */
     }
@@ -232,7 +232,7 @@ export const emulator: Platform & { press(k: Key): void } = {
     return '';
   },
   deviceName() {
-    return 'JellyCast Emulator';
+    return 'SamsungMapleFin Emulator';
   },
   ready() {
     emulator.focusAnchor();
