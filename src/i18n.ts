@@ -115,6 +115,9 @@ export const LANG_NAMES: { [k: string]: string } = {
   my: 'Burmese', ne: 'Nepali', nn: 'Norsk nynorsk', pa: 'Punjabi', pr: 'Pirate', 'pt-pt': 'Português (Portugal)', si: 'Sinhala',
   'sl-si': 'Slovenščina', so: 'Soomaali', sq: 'Shqip', sr: 'Српски', ta: 'Tamil', te: 'Telugu', th: 'Thai', ug: 'Uyghur', 'ur-pk': 'Urdu',
   uz: "O'zbekcha", vi: 'Vietnamese', 'zh-hk': 'Chinese (Hong Kong)', 'zh-tw': 'Chinese (Taiwan)', zu: 'isiZulu',
+  ab: 'Abkhaz', 'ar-sa': 'Arabic (Saudi Arabia)', az: 'Azerbaijani', br: 'Brezhoneg', bs: 'Bosanski', ckb: 'Central Kurdish',
+  dv: 'Dhivehi', 'en-us': 'English (US)', 'he-il': 'Hebrew (Israel)', ht: 'Kreyòl ayisyen', lb: 'Lëtzebuergesch', mi: 'Māori',
+  nds: 'Plattdüütsch', oc: 'Occitan', sw: 'Kiswahili',
 };
 
 export function langName(code: string): string {

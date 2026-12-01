@@ -43,7 +43,7 @@ __files['JellyCast/settings.json'] = JSON.stringify({ jellycast: JSON.stringify(
 JellyCast.config.bridge = 'http://bridge.test:8100';
 JellyCast.boot();
 __drain();
-check(JellyCast.config.version === '0.5.27' && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, '0.5.27 defaults: ImageViewer on, native-call safety delays');
+check(/^\d+\.\d+\.\d+$/.test(JellyCast.config.version) && JellyCast.config.useImageViewer === true && JellyCast.config.jumpSafeMs === 5000 && JellyCast.config.restartSafeMs === 3000, 'defaults: ImageViewer on, native-call safety delays (version ' + JellyCast.config.version + ')');
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 JellyCast.config.jumpSafeMs = 0;
 JellyCast.config.restartSafeMs = 0;
@@ -265,7 +265,7 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.27') >= 0, 'arrows only: "Ustawienia" opens info/settings');
+check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + JellyCast.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
 check(__html('info').indexOf('Transkodowanie: Tak') >= 0, 'settings: video transcoding on by default: ' + __html('info').substring(0, 0));
 check(__html('info').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
 key(29461); key(29461); key(29443);
