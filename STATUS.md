@@ -1,5 +1,39 @@
 # JellyCast status
 
+## 0.5.29 (BUILT, green; NOT verified on a TV yet)
+
+Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the TV render tests
+(`tvemu/`: the firmware's own Maple 5.1 under qemu, CI job `tv-render`), but none of it ran on a real TV.
+
+- **Media segments** (Jellyfin 10.10+, `/MediaSegments`): per type None / Ask to skip / Skip (Settings);
+  "Skip ..." prompt (OK skips, RETURN dismisses); commercials skipped by default.
+- **Watched + next episode:** stop in the outro / past 90 % or reaching the end -> full position reported
+  (played) and the next episode's details; optional autoplay after a 10 s countdown (Settings).
+- **Home:** Next Up, Favorites, collections + playlists in My Media (generic tile without an image).
+- **Details:** watched / favourite toggles (movie, episode, season, series); second page (DOWN): Scenes,
+  Cast & Crew (filmography), More Like This, Trailers / Special Features (shared strip: `src/ui/rows.ts`).
+- **Library:** sort, filter, A-Z (NameLessThan count), collections / playlists / person views, memo per view.
+- **Player:** OSD Scenes list; Audio / Subtitles menu: subtitle size + background (live).
+- **Settings** (scrolls, 12 rows): quality limit, audio 2.0 / 5.1 (AC3, plugin HLS), autoplay next episode.
+- **Login:** pick one of `/Users/Public`; **search:** + collections + people (`/Persons`).
+- **Maple 5.1 never sends DELETE / PUT** (stays at readyState 1/2): un-favourite / unplayed go through
+  `POST /UserItems/{id}/UserData`; a replaced stream's transcode ends with the "stopped" report (Jellyfin's
+  `ReportPlaybackStopped` kills the PlaySessionId's jobs; `DELETE /Videos/ActiveEncodings` never left the TV).
+- **Text outside the TV font (WGL4, `src/ui/wgl4.ts`):** cast cards show the role, track labels drop such parts.
+- **Layout fixes from the real-renderer review:** details overview 4th line, "Resume <time>", header title
+  (trailing space -> Maple ellipsis), no poster under a series' episodes, OSK 16 px higher, pickers cover the
+  settings panel, language names (107 languages, accent-insensitive order), subtitle re-layout on a class change.
+
+### To verify on the TV
+1. Skip Intro / auto-skipped commercials in plugin (native HLS) mode: the jump lands after the segment.
+2. Audio track change mid-video: only ONE ffmpeg left on the server afterwards (stopped report instead of DELETE).
+3. Un-favourite / mark unplayed really change the server (POST UserData).
+4. Details second page with four rows: memory / speed (heartbeat log: dom, img counts).
+5. Settings -> Audio channels 5.1: native HLS with AC3 plays, with sound, at a normal level.
+6. Autoplay next episode: countdown toast, OK / RETURN.
+7. Subtitle size Extra Large + no background: readable, within the screen.
+8. The yellow corner top left (Maple's focus box around the key anchor?): visible on the TV?
+
 ## 0.5.1: DOM renderer, hardened (BUILT, `npm run build` green)
 
 `dist/` is ready to hot-load. All checks pass: typecheck, ES3, CSS, SM 1.6 scenario, and the TV's libJs.so scenario.

@@ -90,6 +90,8 @@ const GOLDEN = HERE + 'golden/';
 const UPDATE_GOLDEN = args.indexOf('--update-golden') >= 0;
 const BLK = 8;
 const MASKS = [[840, 0, 960, 64], [0, 0, 24, 24]];
+/** per screenshot: the settings panel shows the app version (changes with every release) */
+const SHOT_MASKS = { 'settings-panel': [[370, 136, 620, 156]] };
 const DIFF_LIMIT = 6; // blocks whose luma moved by more than DIFF_LUMA (noise: 0-1 block at 12)
 const DIFF_LUMA = 12;
 
@@ -134,10 +136,10 @@ function fingerprint(png) {
   return { w: bw, h: bh, b: out };
 }
 
-function masked(bx, by) {
+function masked(bx, by, name) {
   const x = bx * BLK;
   const y = by * BLK;
-  return MASKS.some((m) => x + BLK > m[0] && x < m[2] && y + BLK > m[1] && y < m[3]);
+  return MASKS.concat(SHOT_MASKS[name] || []).some((m) => x + BLK > m[0] && x < m[2] && y + BLK > m[1] && y < m[3]);
 }
 
 /** compares a shot with its golden; returns '' (same / no golden yet) or a failure message */
@@ -156,7 +158,7 @@ function checkGolden(name, file) {
   if (g.w !== fp.w || g.h !== fp.h) return name + ': size ' + fp.w + 'x' + fp.h + ' blocks, golden ' + g.w + 'x' + g.h;
   const bad = [];
   for (let by = 0; by < fp.h; by++) for (let bx = 0; bx < fp.w; bx++) {
-    if (masked(bx, by)) continue;
+    if (masked(bx, by, name)) continue;
     if (Math.abs(fp.b[by * fp.w + bx] - gb[by * fp.w + bx]) > DIFF_LUMA) bad.push([bx, by]);
   }
   if (bad.length <= DIFF_LIMIT) return '';

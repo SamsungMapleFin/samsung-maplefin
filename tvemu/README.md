@@ -30,7 +30,7 @@ Found with it:
 - `curWidget` must not be touched outside the widget manager.
 - Changing only the class of an element whose text stays the same does not re-lay out the text (subtitle size): the text has to go in again.
 
-The player runs on `page/EmuPlayer.js`, a stand-in for the player plugin: it fakes the time updates and shows the item's backdrop where the video would be. Covered: the OSD, Skip Intro, scenes, seeking, the Audio / Subtitles menu. Not covered: real video decoding and the ImageViewer backdrop. The emulator has no such plugins, and a call on a missing plugin `<object>` blocks Maple's JS thread. The player logic is covered by the SpiderMonkey / libJs.so smoke scenario.
+The player runs on `page/EmuPlayer.js`, a stand-in for the player plugin: it fakes the time updates and shows the item's backdrop where the video would be. Covered: the OSD, Skip Intro, scenes, seeking, the Audio / Subtitles menu. Not covered: real video decoding (the stream logic is in the SpiderMonkey / libJs.so smoke scenario) and the ImageViewer backdrop: the emulator has no ImageViewer plugin, and a call on its missing `<object>` blocks Maple's JS thread.
 
 Screenshots for the README and the website, from the same real renderer:
 

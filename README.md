@@ -51,25 +51,34 @@ Cosmos Laundromat, Spring, Sprite Fright, Coffee Run) under CC BY 2.5/3.0/4.0; s
 
 ## Features
 
-- **Sign in** with Quick Connect or user name + password.
+- **Sign in** with Quick Connect or user name + password (pick one of the server's users from a list).
 - **Server selection** on first start: known servers, automatic search on the local network (port 8096) or
   manual address entry on the on-screen keyboard; you can switch servers later in Settings.
 - **Home** with a hero area (backdrop via the TV's hardware image decoder, title, overview) and rows for
-  Continue Watching, Next Up, latest items and your libraries.
-- **Library** grid, **search**, **details** for movies, series (seasons, episode pages) and episodes, with
-  resume / play from the beginning.
+  Continue Watching, Next Up, your libraries (incl. collections and playlists), Favorites and the latest items.
+- **Library** grid with **sort** (name, date added, release date, year, rating, date played, random),
+  **filter** (unplayed, favorites) and an **A-Z** letter jump; collections, playlists and a person's filmography.
+- **Details** for movies, series (seasons, episode pages) and episodes: resume / play from the beginning,
+  **watched** and **favorite** toggles (also for a season / series), and a second page with **scenes**
+  (chapters), **cast & crew**, **more like this**, **trailers** and **special features**.
+- **Search** for movies, series, episodes, collections and people.
 - **Playback** through the TV's native player:
   - with the server plugin: one continuous native HLS stream, fast resume, native forward seek;
   - without it: Jellyfin's transcoded segments played one after another ("segments" mode).
+- **Skip intro, recap, credits and commercials** (Jellyfin 10.10+ media segments): per type ask ("Skip
+  Intro" button, OK skips) or skip by itself; commercials are skipped by default.
+- **Watched + next episode**: stopping in the end credits marks the episode watched and opens the next one;
+  optionally it starts by itself after a 10 s countdown.
 - **Seek preview** with trickplay thumbnails (server plugin + Jellyfin trickplay images), accelerated
-  skipping, number keys to jump.
+  skipping, number keys to jump, and a **scenes** list on the OSD.
 - **Audio and subtitle track** selection (remembered per series). Text subtitles (SRT, VTT, ASS/SSA) are
-  drawn by the app; image subtitles are burned in by the server. Configurable subtitle method.
+  drawn by the app, with **offset**, **size** and **background** settings; image subtitles are burned in
+  by the server. Configurable subtitle method.
 - **Server video transcoding by default** (Settings → Transcoding): the server always re-encodes the
   picture to H.264 the TV decodes; switch it off to allow direct play / video copy. The picture keeps its
-  aspect ratio (letterboxed).
+  aspect ratio (letterboxed). Streaming **quality** limit, optional **5.1 audio** (AC3) for the native HLS.
 - **Playback info** panel (direct play / transcode reasons, codecs, bitrates, buffering).
-- **92 languages**: the UI uses Jellyfin's own translations (jellyfin-web), language picked from the TV or
+- **107 languages**: the UI uses Jellyfin's own translations (jellyfin-web), language picked from the TV or
   chosen in Settings.
 - Fully usable with the arrow keys and OK; colour keys work as shortcuts.
 - No extra software needed on the network besides your Jellyfin server and, once for installation, any web server.
@@ -328,6 +337,7 @@ WIDGET_HOST=<web-server-ip> npm run package   # -> release/SamsungMapleFin_<ver>
 | `npm run package` | `release/` | release build + widget zip + `widgetlist.xml` (`WIDGET_HOST` = your web server) |
 | `npm run lint` | | ESLint over `src/` |
 | `npm run gallery:shots` | `gallery/shots/*.png` | screenshots of every screen in the desktop emulator (Playwright, demo data) |
+| `npm run test:tv` | `tvemu/out/` | render tests in the TV's own browser under qemu (needs `tvemu/prepare.sh` once, see below) |
 | `npm run dev` | | desktop emulator in a modern browser (Vite) |
 | `node tools/i18n-sync.mjs --fetch` | `i18n/vendor/` | refresh the jellyfin-web translations (tag pinned in the script) |
 
@@ -345,6 +355,22 @@ subtitles, ...) against stubbed TV plugins in two JavaScript engines:
    (`jsrun.c`, needs clang + ld.lld) and writes `<dir>/run-js.sh`. The decryption key is not part of this
    repository: it is the public SamyGO C-series key (`samygo_patcher.py`), passed as `SAMYGO_SECRET`.
    No firmware files are ever committed.
+
+### TV render tests
+
+[`tvemu/`](tvemu/README.md) runs the app in the TV's own browser: the firmware's `exeDSP` with Maple 5.1
+under `qemu-arm`, booted straight into the browser (no TV boot), the OSD written as PNG frames.
+
+```sh
+SAMYGO_SECRET=<key> tvemu/prepare.sh T-VALDEUC-3018.1.exe ~/.cache/tvemu   # once, from the firmware .exe
+npm run build && npm run test:tv                                            # ~75 s
+```
+
+The tests drive the app with remote keys against a fake Jellyfin (the gallery's demo data), check the
+page, save what Maple drew (`tvemu/out/shots/`) and compare every screenshot with a block fingerprint in
+`tvemu/golden/` (`--update-golden` after an intended layout change). Maple's JS errors fail a test. The
+README / website screenshots come from the same renderer (`--tests site-shots --site`), and
+`--tests tour --settings <file>` takes a read-only screenshot tour of every screen on a real server.
 
 ### For developers: debug shell and bridge
 
@@ -373,6 +399,7 @@ build from `<dev-server>/dev/`. `tools/tvkey.py <tv-ip> KEY_...` presses remote 
 | `ci.yml` → `build` | push, pull request | `npm ci`, ESLint, release + debug builds with all checks and the SpiderMonkey 1.6 smoke tests (shell built from source and cached), packages the widget and uploads `release/`, `dist/` and `dist-debug/` as an artifact |
 | `ci.yml` → `gallery` | push, pull request | `npm run gallery:shots` in headless Chromium, uploads the screenshots as an artifact |
 | `ci.yml` → `tv-engine` | push, pull request, manual (optional `firmware_url`) | downloads the official firmware, extracts the TV's JS engine (cached) and runs the smoke tests in it. Runs only when the repository secret `SAMYGO_SECRET` is set; otherwise it is skipped with a notice |
+| `ci.yml` → `tv-render` | push, pull request, manual | the TV render tests (`tvemu/`): firmware downloaded like `tv-engine`, the prepared emulator cached, screenshots and diffs uploaded as an artifact. Needs `SAMYGO_SECRET` too |
 | `release.yml` | tag `v<version>` | checks that the tag matches `version` in `src/config.ts`, builds and packages, creates a GitHub release with the widget zip, a `widgetlist.xml` template and a changelog from the commits since the previous tag |
 | `i18n-weekly.yml` | weekly, manual | updates the translations to the latest jellyfin-web release; if strings changed, bumps the patch version, commits, tags and runs the release (set a `RELEASE_TOKEN` secret if you want the tag push itself to trigger `release.yml`) |
 
