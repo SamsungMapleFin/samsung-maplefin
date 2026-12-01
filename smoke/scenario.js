@@ -368,6 +368,9 @@ check(called('JumpForward') === '' && __calls.join(',').indexOf('Stop') < 0 && _
   "safety: OK right after Play() -> no JumpForward, no immediate Stop, logs unsafe + restart in: " + __calls.join(",") + " / " + desc() + " / " + __h.replace(/[^\n]*tv\/event[^\n]*type=(perf|hb)[^\n]*\n?/g, "").substring(0, 600));
 __drain();
 check(__calls.join(',').indexOf('Stop') >= 0 && /SmfStartSec=33[89]/.test(__calls.join(',')), 'safety: deferred restart runs after the delay (Stop + new stream at the target): ' + __calls.join(',').substring(0, 200));
+var __hs = __http.join('\n');
+check(__hs.indexOf('/PlaybackInfo') < 0 && __hs.indexOf('Sessions/Playing/Stopped') < 0 && __hs.indexOf('Sessions/Playing ') < 0 && /PlaySessionId=ps1[^|]*SmfStartSec=33[89]/.test(__calls.join(',')),
+  'seek with start-sec: same session (no PlaybackInfo, no stopped / started report, PlaySessionId kept): ' + __hs.replace(/[^\n]*tv\/event[^\n]*\n?/g, '').substring(0, 400));
 // a native jump that is not broken but comes too early after Play(): logged as "unsafe" -> restart
 SamsungMapleFin.config.jumpSafeMs = 5000; SamsungMapleFin.config.restartSafeMs = 0;
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); JCPlayer.OnCurrentPlayTime(3000);

@@ -10,7 +10,7 @@ import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type S
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
 import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
-import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, streamEnv } from '../jellyfin/stream';
+import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, setParam, streamEnv } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
 import { asset, byId, div, move, setClass, setHtml, setText, vis } from './dom';
@@ -765,49 +765,7 @@ function start(startSec: number): void {
           report('start');
         });
       }
-      if (s.startTag) {
-        // trimmed plugin playlist: exact start of its first segment (keyframe-aligned, <= startSec)
-        const url = P.url.split('|')[0];
-        const asked = startSec;
-        // SmfInfo=1: only this fetch gets the #EXT-X-SMF-START tag (the TV's HLS parser rejects it)
-        return request('GET', url + '&SmfInfo=1', {}, null, 20000).then(
-          (r) => {
-            if (gen !== P.gen) return;
-            const m = /#EXT-X-SMF-START:([0-9.]+)/.exec(r.text || '');
-            const seq = /#EXT-X-MEDIA-SEQUENCE:([0-9]+)/.exec(r.text || '');
-            const hasParam = url.indexOf('SmfStartSec=') >= 0;
-            let resumeAt = 0;
-            if (m) {
-              s.offsetSec = parseFloat(m[1]);
-              log('play', 'resume: trimmed playlist (seq ' + (seq ? seq[1] : '?') + ') starts at ' + s.offsetSec + ' s, asked ' + asked + ' s -> Play');
-              P.posSec = s.offsetSec;
-            } else {
-              // NOT trimmed (old plugin / param lost): fall back to native ResumePlay on the full playlist
-              s.offsetSec = 0;
-              resumeAt = asked;
-              log('play', 'WARN resume: playlist NOT trimmed (HTTP ' + r.status + ', SmfStartSec in url: ' + hasParam + ', seq ' + (seq ? seq[1] : '?') + ') -> ResumePlay ' + asked);
-              reportError('resume', new Error('playlist not trimmed'));
-            }
-            P.expectSec = asked;
-            // trimmed: its first segment is the one Play() waits for; untrimmed: ResumePlay seeks anyway
-            const ready: Promise<void> = m ? warmup(gen, url, r.text || '') : Promise.resolve();
-            return ready.then(() => {
-              if (gen !== P.gen) return;
-              playNow(P.url, resumeAt, s.container);
-              report('start');
-              updateOsd();
-            });
-          },
-          (e: unknown) => {
-            if (gen !== P.gen) return;
-            s.offsetSec = 0;
-            log('play', 'WARN resume: playlist fetch failed (' + errText(e) + ') -> ResumePlay ' + asked);
-            P.expectSec = asked;
-            playNow(P.url, asked, s.container);
-            report('start');
-          },
-        );
-      }
+      if (s.startTag) return playTrimmed(gen, s, startSec, true);
       P.expectSec = startSec;
       const pu = P.url.split('|')[0];
       // plugin 0.1.4+: SmfInfo=1 answers only the first segment (~200 B). A FULL playlist is never
@@ -830,6 +788,88 @@ function start(startSec: number): void {
       if (gen !== P.gen || errText(e) === 'cancelled') return;
       events.onError(errText(e));
     });
+}
+
+/**
+ * trimmed plugin playlist (SmfStartSec): read the exact start of its first segment (#EXT-X-SMF-START,
+ * keyframe-aligned, <= asked), warm the segment up, then Play(). fresh = a new playback session
+ * (report 'start'); a re-seek keeps the running session (nothing to report).
+ */
+function playTrimmed(gen: number, s: StreamInfo, asked: number, fresh: boolean): Promise<void> {
+  const url = P.url.split('|')[0];
+  const done = function (): void {
+    if (fresh) report('start');
+    else report('progress');
+    updateOsd();
+  };
+  // SmfInfo=1: only this fetch gets the #EXT-X-SMF-START tag (the TV's HLS parser rejects it)
+  return request('GET', url + '&SmfInfo=1', {}, null, 20000).then(
+    (r) => {
+      if (gen !== P.gen) return;
+      const m = /#EXT-X-SMF-START:([0-9.]+)/.exec(r.text || '');
+      const seq = /#EXT-X-MEDIA-SEQUENCE:([0-9]+)/.exec(r.text || '');
+      const hasParam = url.indexOf('SmfStartSec=') >= 0;
+      let resumeAt = 0;
+      if (m) {
+        s.offsetSec = parseFloat(m[1]);
+        log('play', 'resume: trimmed playlist (seq ' + (seq ? seq[1] : '?') + ') starts at ' + s.offsetSec + ' s, asked ' + asked + ' s -> Play');
+        P.posSec = s.offsetSec;
+      } else {
+        // NOT trimmed (old plugin / param lost): fall back to native ResumePlay on the full playlist
+        s.offsetSec = 0;
+        resumeAt = asked;
+        log('play', 'WARN resume: playlist NOT trimmed (HTTP ' + r.status + ', SmfStartSec in url: ' + hasParam + ', seq ' + (seq ? seq[1] : '?') + ') -> ResumePlay ' + asked);
+        reportError('resume', new Error('playlist not trimmed'));
+      }
+      P.expectSec = asked;
+      // trimmed: its first segment is the one Play() waits for; untrimmed: ResumePlay seeks anyway
+      const ready: Promise<void> = m ? warmup(gen, url, r.text || '') : Promise.resolve();
+      return ready.then(() => {
+        if (gen !== P.gen) return;
+        playNow(P.url, resumeAt, s.container);
+        done();
+      });
+    },
+    (e: unknown) => {
+      if (gen !== P.gen) return;
+      s.offsetSec = 0;
+      log('play', 'WARN resume: playlist fetch failed (' + errText(e) + ') -> ResumePlay ' + asked);
+      P.expectSec = asked;
+      playNow(P.url, asked, s.container);
+      done();
+    },
+  );
+}
+
+/** plugin HLS with SmfStartSec: a seek needs no new PlaybackInfo / session */
+function canReseek(s: StreamInfo): boolean {
+  return s.hls && !s.segments && streamEnv.pluginStart && s.path.indexOf(streamEnv.pluginBase + '/Hls/') >= 0;
+}
+
+/**
+ * seek inside the running session: the same transcode URL (same PlaySessionId, tracks, quality) with
+ * a new SmfStartSec. Jellyfin restarts its ffmpeg at the requested segment by itself (a segment far
+ * from the running transcode). Saves PlaybackInfo + the stopped / started reports (~2-3 s).
+ */
+function reseek(target: number): void {
+  const s = P.stream!;
+  const gen = ++P.gen;
+  P.infoLogged = false;
+  P.timeMode = '';
+  P.error = '';
+  setState('loading');
+  showOsd();
+  s.path = setParam(s.path, 'SmfStartSec', Math.floor(target));
+  s.offsetSec = target;
+  s.playerStartSec = 0;
+  s.startTag = true;
+  P.posSec = target;
+  P.url = resolveStreamUrl(s);
+  log('play', 're-seek in session ' + s.playSessionId + ' to ' + Math.round(target));
+  playTrimmed(gen, s, target, false).then(undefined, (e: unknown) => {
+    if (gen !== P.gen || errText(e) === 'cancelled') return;
+    events.onError(errText(e));
+  });
 }
 
 /** stop the native player + tell the server (position, stop transcode) */
@@ -1474,6 +1514,14 @@ function restartAtTarget(target: number, why: string): void {
     P.restartTimer = setTimeout(() => {
       if (gen === P.gen) restartAtTarget(target, why);
     }, wait);
+    return;
+  }
+  const s = P.stream;
+  if (s && canReseek(s)) {
+    log('seek', why + ' to ' + Math.round(target) + ' (same session)');
+    app.platform.player.stop();
+    seekStarted(target, why);
+    reseek(target);
     return;
   }
   log('seek', why + ' to ' + Math.round(target));
