@@ -9,7 +9,7 @@ typedef __builtin_va_list va_list;
 #define va_arg __builtin_va_arg
 #define NULL ((void*)0)
 typedef struct _IO_FILE FILE;
-extern FILE *stdout, *stderr, *stdin;
+extern FILE *stdout, *stderr, *stdin; int setvbuf(FILE*, char*, int, size_t);
 int printf(const char*,...); int fprintf(FILE*,const char*,...); int snprintf(char*,size_t,const char*,...);
 int vsnprintf(char*,size_t,const char*,va_list); int vfprintf(FILE*,const char*,va_list);
 int fflush(FILE*); FILE*fopen(const char*,const char*); int fclose(FILE*); size_t fread(void*,size_t,size_t,FILE*);

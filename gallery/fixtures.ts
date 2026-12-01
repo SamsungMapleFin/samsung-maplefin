@@ -39,6 +39,8 @@ function movie(i: number) {
       // a name outside the TV font (WGL4): the card shows the role instead of boxes
       { Id: 'p5', Name: '\u82b1\u6c5f\u590f\u6a39', Role: 'Tanjiro Kamado (voice)', Type: 'Actor' },
     ],
+    // trickplay (10 s per thumbnail): the seek preview and the seek transition's full-screen frame
+    Trickplay: { ['ms' + i]: { '320': { Width: 320, Height: 136, TileWidth: 10, TileHeight: 10, ThumbnailCount: m[3] * 6, Interval: 10000, Bandwidth: 0 } } },
     Chapters: [0, 2, 5, 8, 11, 13].map((min, n) => ({ StartPositionTicks: min * 60 * 10000000, Name: ['Opening', 'The Dragon', 'Snow', 'The Search', 'The Cave', 'Ending'][n], ImageTag: 'c' + n })),
     MediaSources: [
       {

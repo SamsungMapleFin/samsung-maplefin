@@ -1,5 +1,23 @@
 # SamsungMapleFin status
 
+## 0.5.32 (BUILT, green; NOT verified on a TV yet)
+
+- **Seek transition:** after OK (also scenes, Skip Intro, audio / burn-in changes) the target's
+  trickplay frame is shown at once, full screen and letterboxed like the video, with a spinner and
+  the target time. The native Stop / Play run only in the next task, after Maple painted the frame,
+  so a blocking native call shows a deliberate still picture, not a half-updated OSD. The first time
+  update at the target fades the frame out (3 opacity steps): a cross-fade into the video on the TV.
+  Subtitles of the old position are hidden meanwhile.
+- With the server plugin, seeks never use the native forward jump (re-seek in the session only).
+- Research behind it (emulator, firmware's own Maple + player): docs/native-player.md. Play() returns
+  in ~13 ms; Stop() of a stream that is still opening blocks until the open ends; nothing paints
+  during a JS block; setTimeout(0) is enough to get a paint in before a native call.
+- Tests: smoke (frame + spinner before any native call, fade-out on arrival); `npm run test:tv` has a
+  new `seek-transition` test (Stop() blocking 1.5 s: frame painted before it, nothing during it,
+  spinner turning after it, fade steps, goldens `seek-transition-frame` / `-after`).
+- TV check: seek forward / back, a scene, Skip Intro: picture of the target at once, spinner turns,
+  the video fades in; Settings -> Logs: `seek frame up N ms, fading out`.
+
 ## 0.5.31 (BUILT, green; NOT verified on a TV yet)
 
 - **Faster seeks with the server plugin:** a seek stays in the running playback session (same

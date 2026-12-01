@@ -205,6 +205,9 @@ function ensureRoot(): void {
     barHtml(P.bar, 352, 200) +
     '</div>' +
     '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
+    // seek transition: the target frame full screen (under the OSD) + a spinner above the wait pill
+    '<div id="p-xf" class="bg" style="left:0px;top:0px;width:960px;height:540px;visibility:hidden;z-index:1"><img id="p-xfi" width="960" height="540" style="left:0px;top:0px;visibility:hidden"></div>' +
+    '<div id="p-spin" class="spin" style="left:456px;top:240px;width:48px;height:48px;visibility:hidden;z-index:4"></div>' +
     '<div id="p-skip" class="btnf" style="left:718px;top:330px;width:210px;height:44px;visibility:hidden;z-index:4"></div>' +
     // a pill as wide as its text: the browser sizes the table; the round ends come from busy.png
     '<div id="p-busy" style="left:0px;top:300px;width:960px;height:52px;visibility:hidden;z-index:4">' +
@@ -259,7 +262,8 @@ function renderTime(): void {
 }
 
 function renderBusy(): void {
-  const busy = P.state === 'loading' || P.state === 'buffering';
+  // a committed seek shows its target at once (before the deferred native calls set 'loading')
+  const busy = P.state === 'loading' || P.state === 'buffering' || P.seekPending;
   if (busy) setText(byId('p-busyt'), stateText());
   vis(byId('p-busy'), busy);
 }
@@ -390,6 +394,7 @@ function clearTimers(): void {
   clearTimeout(P.restartTimer);
   clearTimeout(P.osdTimer);
   clearTimeout(P.msegTimer);
+  xfHide();
 }
 
 // ---------- self-check: log what the player really does (no need for the user to report it) ----------
@@ -567,10 +572,13 @@ function stopOldStream(): void {
 }
 
 function restartAt(t: number): void {
-  app.platform.player.stop();
-  stopOldStream();
-  P.posSec = t;
-  start(t);
+  xfShow(t); // no seek pending: the first time update of the new Play() ends the frame
+  deferNative(function () {
+    app.platform.player.stop();
+    stopOldStream();
+    P.posSec = t;
+    start(t);
+  });
 }
 
 function onTrackPick(kind: 'audio' | 'sub', index: number): void {
@@ -1431,6 +1439,121 @@ function thRelease(): void {
 
 // ---------- commit ----------
 
+// ---------- seek transition ----------
+// OK (or a restart for a track change) shows AT ONCE the target's trickplay frame full screen (dark
+// fill without trickplay) and a spinner; the first time update at the target fades it out.
+// Measured in the firmware's own Maple (tvemu/research-paint.mjs):
+// - Maple paints only when the JS task ends; a setTimeout(0) in between is enough (E1/E2): the native
+//   calls (Stop / Play / Jump) therefore run in a task AFTER the frame went up (deferNative);
+// - nothing animates while the JS thread is blocked (GIF or timers, E3b): during a blocking native
+//   call the screen is a still picture on purpose (the target frame, not a half-updated OSD);
+// - opacity writes the element's alpha into the OSD plane (E6): stepping it down shows the video
+//   under the frame (a cross-fade on the TV), 5 full-screen repaints of ~1 ms JS each.
+const XF_SPIN_MS = 90;
+const XF_FADE = [0.7, 0.4, 0.15];
+const XF_FADE_MS = 80;
+const XF_MAX_MS = 90000;
+const XF = {
+  on: false,
+  frame: 0,
+  spin: 0 as unknown as ReturnType<typeof setInterval>,
+  fade: 0 as unknown as ReturnType<typeof setTimeout>,
+  guard: 0 as unknown as ReturnType<typeof setTimeout>,
+  shownAt: 0,
+};
+
+function xfSpinTick(): void {
+  XF.frame = (XF.frame + 1) % 12;
+  const sp = byId('p-spin');
+  if (sp) sp.style.backgroundPosition = -XF.frame * 48 + 'px 0px';
+}
+
+function xfOpacity(v: number): void {
+  const box = byId('p-xf');
+  if (box) box.style.opacity = String(v);
+}
+
+/** the frame of media time `target` up now (cached thumbnail: no network) */
+function xfShow(target: number): void {
+  clearTimeout(XF.fade);
+  clearTimeout(XF.guard);
+  const im = byId('p-xfi') as HTMLImageElement | null;
+  let src = '';
+  if (P.trick && TH.made) {
+    const idx = thIdx(target);
+    const i = thFind(idx);
+    const sl = i >= 0 ? TH.slots[i] : null;
+    src = sl && sl.ready && sl.el ? sl.el.src : trickUrl(idx);
+  }
+  if (im) {
+    if (src && im.src !== src) im.src = src;
+    // letterboxed like the video (the player keeps the aspect: 2.35:1 -> bars above and below)
+    const tr = P.trick ? P.trick.info : null;
+    const a = videoAspect() || (tr && tr.Width && tr.Height ? tr.Width / tr.Height : 16 / 9);
+    const w = a >= 16 / 9 ? 960 : Math.round(540 * a);
+    const h = a >= 16 / 9 ? Math.round(960 / a) : 540;
+    if (im.getAttribute('width') !== String(w) || im.getAttribute('height') !== String(h)) {
+      im.setAttribute('width', String(w));
+      im.setAttribute('height', String(h));
+      move(im, Math.round((960 - w) / 2), Math.round((540 - h) / 2), w, h);
+    }
+    vis(im, !!src);
+  }
+  xfOpacity(1);
+  vis(byId('p-xf'), true);
+  vis(byId('p-sub'), false); // the old position's cue; the target's comes with the first time update
+  thHide(); // the small preview thumb: the frame replaces it
+  if (!XF.on) {
+    XF.on = true;
+    XF.shownAt = new Date().getTime();
+    vis(byId('p-spin'), true);
+    clearInterval(XF.spin);
+    XF.spin = setInterval(xfSpinTick, XF_SPIN_MS);
+  }
+  XF.guard = setTimeout(xfHide, XF_MAX_MS); // never stuck over the video
+}
+
+/** the video is at the target: spinner off, frame fades out */
+function xfEnd(): void {
+  if (!XF.on) return;
+  XF.on = false;
+  clearInterval(XF.spin);
+  clearTimeout(XF.guard);
+  vis(byId('p-spin'), false);
+  vis(byId('p-sub'), true);
+  log('perf', 'seek frame up ' + (new Date().getTime() - XF.shownAt) + ' ms, fading out');
+  let i = 0;
+  const step = function (): void {
+    if (i < XF_FADE.length) {
+      xfOpacity(XF_FADE[i++]);
+      XF.fade = setTimeout(step, XF_FADE_MS);
+    } else xfHide();
+  };
+  clearTimeout(XF.fade);
+  XF.fade = setTimeout(step, XF_FADE_MS);
+}
+
+/** at once (leaving, error, a new item) */
+function xfHide(): void {
+  XF.on = false;
+  vis(byId('p-sub'), true);
+  clearInterval(XF.spin);
+  clearTimeout(XF.fade);
+  clearTimeout(XF.guard);
+  vis(byId('p-spin'), false);
+  vis(byId('p-xf'), false);
+  xfOpacity(1);
+}
+
+/** run a native player call in a task of its own, after Maple painted what was set up before */
+function deferNative(fn: () => void): void {
+  const gen = P.gen;
+  clearTimeout(P.restartTimer);
+  P.restartTimer = setTimeout(function () {
+    if (gen === P.gen && P.active) fn();
+  }, 0);
+}
+
 /** seek in progress (OK pressed): status text, frozen thumb, time-to-first-frame log */
 function seekStarted(target: number, how: string): void {
   P.seekPending = true;
@@ -1439,17 +1562,23 @@ function seekStarted(target: number, how: string): void {
   P.seekHow = how;
   subsFocus(target); // that part of the subtitles is parsed next
   if (how.indexOf('native') < 0) P.posSec = target; // native: the time updates tell when it moved
+  xfShow(target);
   showOsd();
   renderStatic();
+  renderBusy();
 }
 
 /** called from the time updates: first frame at (near) the new position */
 function seekArrived(): void {
+  // a restart without a seek (track change): the first time update after the new Play()
+  if (!P.seekPending && XF.on && P.playCallAt > XF.shownAt) xfEnd();
   if (!P.seekPending || Math.abs(P.posSec - P.seekPendingTarget) > 20) return;
   P.seekPending = false;
   log('perf', 'seek: OK -> first frame at the new position ' + (new Date().getTime() - P.seekOkT0) + ' ms (' + P.seekHow + ')');
   thHide();
+  xfEnd();
   renderStatic();
+  renderBusy();
   showOsd();
 }
 
@@ -1473,25 +1602,32 @@ function commitSeek(): void {
   if (s.segments && P.seg) {
     log('seek', 'to ' + Math.round(target) + ': segment switch');
     clearTimeout(P.segTimer);
-    app.platform.player.stop();
     seekStarted(target, 'segment');
-    playAt(target);
+    deferNative(function () {
+      app.platform.player.stop();
+      playAt(target);
+    });
     return;
   }
   // native jump only FORWARD (backward native HLS jumps are ineffective on the TV) and while it works
   const settled = P.state === 'playing' && (P.timesSincePlay >= 3 || config.jumpSafeMs === 0) && new Date().getTime() - P.playCallAt > config.jumpSafeMs;
-  if (s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && !settled) {
+  // plugin HLS: always the re-seek in the session (TV log 2026-12-01: a native forward jump there did not
+  // arrive within 3 s and was restarted anyway); the native jump stays for direct play
+  const nativeOk = s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && !canReseek(s);
+  if (nativeOk && !settled) {
     log('seek', 'native jump unsafe (state ' + P.state + ', ' + P.timesSincePlay + ' time updates, ' + (new Date().getTime() - P.playCallAt) + ' ms since Play) -> restart');
   }
-  if (s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && settled) {
+  if (nativeOk && settled) {
     log('seek', 'native forward +' + delta + ' s to ' + Math.round(target));
     seekStarted(target, 'native forward');
-    app.platform.player.jump(delta);
-    if (s.hls) {
-      P.jumpTarget = target;
-      clearTimeout(P.jumpCheckTimer);
-      P.jumpCheckTimer = setTimeout(checkJump, 3000);
-    }
+    deferNative(function () {
+      app.platform.player.jump(delta);
+      if (s.hls) {
+        P.jumpTarget = target;
+        clearTimeout(P.jumpCheckTimer);
+        P.jumpCheckTimer = setTimeout(checkJump, 3000);
+      }
+    });
     return;
   }
   if (s.canJump && delta === 0) {
@@ -1517,18 +1653,18 @@ function restartAtTarget(target: number, why: string): void {
     return;
   }
   const s = P.stream;
-  if (s && canReseek(s)) {
-    log('seek', why + ' to ' + Math.round(target) + ' (same session)');
-    app.platform.player.stop();
-    seekStarted(target, why);
-    reseek(target);
-    return;
-  }
-  log('seek', why + ' to ' + Math.round(target));
-  app.platform.player.stop();
-  stopOldStream();
+  const same = !!s && canReseek(s);
+  log('seek', why + ' to ' + Math.round(target) + (same ? ' (same session)' : ''));
   seekStarted(target, why);
-  start(target);
+  deferNative(function () {
+    app.platform.player.stop();
+    if (same) {
+      reseek(target);
+      return;
+    }
+    stopOldStream();
+    start(target);
+  });
 }
 
 function checkJump(): void {

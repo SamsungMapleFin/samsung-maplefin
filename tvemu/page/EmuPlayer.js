@@ -7,16 +7,18 @@
 (function () {
   var el = document.getElementById('pluginPlayer');
   if (!el) return;
-  var S = { t: 0, timer: 0, playing: false, paused: false };
+  var S = { t: 0, timer: 0, playing: false, paused: false, frozen: false };
   function cb(name, a) {
     var ref = el[name];
     if (typeof ref !== 'string' || ref.indexOf('JCPlayer.') !== 0 || !window.JCPlayer) return;
     var f = window.JCPlayer[ref.substring(9)];
     if (f) f(a);
   }
+  // window.EMU_AT(sec) (tests): the time stands at sec until EMU_AT(-1) (deterministic seek targets)
+  window.EMU_AT = function (sec) { S.frozen = sec >= 0; if (sec >= 0) { S.t = sec * 1000; cb('OnCurrentPlayTime', S.t); } return 1; };
   function tick() {
     if (!S.playing) return;
-    if (!S.paused) { S.t += 1000; cb('OnCurrentPlayTime', S.t); }
+    if (!S.paused && !S.frozen) { S.t += 1000; cb('OnCurrentPlayTime', S.t); }
     S.timer = setTimeout(tick, 1000);
   }
   function picture(url) {
@@ -29,8 +31,11 @@
     S.t = (sec || 0) * 1000;
     S.playing = true;
     S.paused = false;
-    setTimeout(function () {
+    S.frozen = false;
+    // window.EMU_HOLD (tests): the stream "opens" only once it is released
+    setTimeout(function go() {
       if (!S.playing) return;
+      if (window.EMU_HOLD) { setTimeout(go, 200); return; }
       cb('OnBufferingStart');
       cb('OnBufferingComplete');
       cb('OnStreamInfoReady');
@@ -41,7 +46,10 @@
   }
   el.Play = function (url) { alert('[emu] player Play ' + url); picture(url); return start(0); };
   el.ResumePlay = function (url, sec) { alert('[emu] player ResumePlay ' + sec + ' ' + url); picture(url); return start(Number(sec) || 0); };
-  el.Stop = function () { S.playing = false; clearTimeout(S.timer); el.innerHTML = ''; el.style.backgroundColor = ''; alert('[emu] player Stop'); return 1; };
+  // window.EMU_STOP_MS (tests): Stop() blocks the JS thread like the TV's Stop() of a stream that is
+  // still opening (tvemu/research-player.mjs: 1-15 s in the firmware's own player)
+  el.Stop = function () { var t0 = new Date().getTime(); if (window.EMU_STOP_MS) { while (new Date().getTime() - t0 < window.EMU_STOP_MS) {} }
+    alert('[emu] player Stop block ' + t0 + '..' + new Date().getTime()); S.playing = false; clearTimeout(S.timer); el.innerHTML = ''; el.style.backgroundColor = ''; return 1; };
   el.Pause = function () { S.paused = true; return 1; };
   el.Resume = function () { S.paused = false; return 1; };
   el.JumpForward = function (s) { S.t += s * 1000; return 1; };

@@ -89,6 +89,9 @@
 .pill td.pr { width: 26px; background-image: url(img/busy.png); background-repeat: no-repeat; background-position: -234px 0px; }
 .pill td.pm { height: 50px; background-color: #15151d; border-top: 1px solid #4a4a5c; border-bottom: 1px solid #4a4a5c; white-space: nowrap; text-align: center; }
 
+/* seek spinner: 12 frames of 48x48 side by side (background-position steps) */
+.spin { background-image: url(img/spin.png); background-repeat: no-repeat; }
+
 /* settings drop-down box (solid, CSS 2.1: no radius) */
 .ddbox { background-color: #262633; border: 1px solid #4a4a5e; }
 

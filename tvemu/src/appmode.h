@@ -56,8 +56,15 @@ static void screens_init(void) {
     *(uint8_t**)(e + 0x10) = scr_buf[i]; *(uint8_t*)(e + 0x14) = 1; *(int*)(e + 0x18) = i;
   }
 }
+/* research knobs: HWSHIM_UPDLOG=1 logs every screen update with a ms timestamp ("UPD <ms> s x,y wxh");
+ * HWSHIM_FRAME_MS=<n> snapshots the app plane every n ms, quiet or not (frame file names carry the ms) */
+static int upd_log = -1, frame_ms = -1;
+static unsigned long emu_ms(void) { struct timeval tv; gettimeofday(&tv, 0); return (unsigned long)(tv.tv_sec % 1000000) * 1000UL + tv.tv_usec / 1000; } /* ms mod 1e9 (32-bit) */
 static int emu_update(int s, int x, int y, int w, int h) {
-  static int n; if (n++ < 50) L("s_UpdateScreen(%d, %d,%d %dx%d)\n", s, x, y, w, h);
+  static int n;
+  if (upd_log < 0) upd_log = getenv("HWSHIM_UPDLOG") ? 1 : 0;
+  if (upd_log) L("UPD %lu %d %d,%d %dx%d\n", emu_ms(), s, x, y, w, h);
+  else if (n++ < 50) L("s_UpdateScreen(%d, %d,%d %dx%d)\n", s, x, y, w, h);
   if (s >= 0 && s < 4) { scr_dirty[s] = 1; scr_seq++; }
   return 1;
 }
@@ -89,6 +96,18 @@ static void mem_probe(void) {  /* Maple memory accounting: libCore gulImageMemUs
 static void *dumper(void *a) {
   (void)a; unsigned last = 0; int frame = 0, busy = 0;
   syscall(39 /*mkdir*/, "/.out/screens", 0755);
+  if (frame_ms < 0) { const char *f = getenv("HWSHIM_FRAME_MS"); frame_ms = f ? atoi(f) : 0; }
+  while (frame_ms > 0) {  /* research mode: fixed-rate snapshots of the app plane (screen 2) */
+    usleep(frame_ms * 1000);
+    unsigned s0 = scr_seq; if (s0 == last) continue;
+    last = s0;
+    char p[96]; snprintf(p, sizeof p, "/.out/screens/%05d-s2-%dx%d.bgra.tmp", frame, scr_w[2], scr_h[2]);
+    int fd = syscall(__NR_open, p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    syscall(__NR_write, fd, scr_buf[2], scr_w[2] * scr_h[2] * 4); r_close(fd);
+    char q[96]; snprintf(q, sizeof q, "/.out/screens/%05d-s2-%dx%d.bgra", frame, scr_w[2], scr_h[2]);
+    syscall(38 /*rename*/, p, q);
+    L("FRAME %s at %lu\n", q, emu_ms()); frame++;
+  }
   for (;;) {
     usleep(250000);
     mem_probe();
@@ -124,6 +143,15 @@ static void fill_devreg(void) {
     if (!*slot) { *slot = null_obj; n++; }
   }
   L("device registry: %d empty slots -> null device\n", n);
+  /* HWSHIM_PLAYER=1 (research): globals the TV boot fills and the native player needs, as null devices */
+  if (getenv("HWSHIM_PLAYER")) {
+    static const unsigned g[] = { 0x038507a0 /* model/panel info (CPlatformInterface::GetPanelSize -> 0x2dd778) */ };
+    for (unsigned i = 0; i < sizeof g / sizeof g[0]; i++) if (!*(void**)g[i]) { *(void**)g[i] = null_obj; L("player global %08x -> null device\n", g[i]); }
+    /* TDBuilder's device table (TDi* getters at 0x2dcfcc.. read 0x3850824 + 0x48..): empty slots -> null device */
+    int m = 0;
+    for (unsigned off = 0x0; off < 0x200; off += 4) { void **slot = (void**)(0x03850824 + off); if (!*slot) { *slot = null_obj; m++; } }
+    L("TDBuilder table 03850824: %d empty slots -> null device\n", m);
+  }
 }
 /* ---- key injection: lines "KEY [type]" appended to /.out/keys.txt -> SysV msg to Shadow's SPCInput thread ----
  * queue = msgget(ftok("/", 'S')), msg = {long mtype; int type; int code; int flags}; type -7/-6 = remote key
@@ -220,6 +248,7 @@ static int emu_app_main(void) {
   return 0;
 }
 static void appmode_setup(void) {
+  if (getenv("HWSHIM_LINEBUF")) setvbuf(stdout, 0, 1 /* _IOLBF */, 0);  /* firmware logs survive a SIGKILL */
   screens_init();
   patch_word(A_FASTBOOT_INIT_CALL, 0xe1a00000); patch_word(A_FASTBOOT_INIT_CALL + 4, 0xe1a00000); /* nop nop */
   patch_jump(A_APPMAIN, emu_app_main);

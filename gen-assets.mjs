@@ -274,6 +274,25 @@ pill('digit', 64, 84, 12, SURFACE2, 1);
 pill('toast', 600, 52, 26, [21, 21, 29], 1, { width: 2, color: A1 });
 pill('toast-e', 600, 52, 26, [40, 16, 22], 1, { width: 2, color: RED });
 pill('busy', 260, 52, 26, [21, 21, 29], 1, { width: 1, color: [74, 74, 92] });
+// seek / restart spinner: 12 frames of 48x48 in one strip (CSS sprite, background-position steps):
+// a dark disc (contrast over any video frame) with 12 dots, the head in the accent colour and a
+// fading tail behind it
+render('spin', 48 * 12, 48, (x, y) => {
+  const f = Math.floor(x / 48);
+  const lx = x - f * 48, ly = y;
+  const cx = 24, cy = 24;
+  for (let k = 0; k < 12; k++) {
+    const a = (2 * Math.PI * k) / 12 - Math.PI / 2;
+    const dx = cx + 15 * Math.cos(a), dy = cy + 15 * Math.sin(a);
+    if (Math.hypot(lx - dx, ly - dy) < 3.6) {
+      const age = (f - k + 12) % 12; // 0 = head
+      if (age === 0) return [...A1, 1];
+      return [...WHITE, Math.max(0.18, 0.85 - age * 0.12)];
+    }
+  }
+  const r = Math.hypot(lx - cx, ly - cy);
+  return [...DARK, r < 23 ? 0.6 : 0];
+});
 pill('chip', 64, 24, 6, [255, 255, 255], 0, { width: 1, color: [160, 160, 176], alpha: 0.8 });
 pill('knob', 16, 16, 8, WHITE, 1); // player knob, exact-size div background
 pill('bubble', 80, 28, 14, WHITE, 1); // seek-time bubble above the knob

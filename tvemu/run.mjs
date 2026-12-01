@@ -4,11 +4,12 @@
 // --tests: the test module (tvemu/<name>.mjs, default tests). --settings: a real server instead of the fake
 // one: an app settings file ({"settings": "<settings JSON>"}, e.g. a logged-in emulator's), whose server,
 // token and user are used (tests get them as their second argument: { server, token, userId, get(path) }).
-// Env: TVEMU = the dir made by tvemu/prepare.sh (default ~/.cache/tvemu).
+// Env: TVEMU = the dir made by tvemu/prepare.sh (default ~/.cache/tvemu). TVEMU_ENV = extra guest env
+// (comma list). HWSHIM_UPDLOG=1 is always on: every screen update with a ms timestamp in out/hw.log.
 // Output: tvemu/out/ = shots/<test>-<step>.png (real Maple frames), js.log (alerts + JS errors), hw.log,
 // report.txt. Exit code 0 = every test passed and Maple reported no JS error.
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync, renameSync } from 'node:fs';
+import { cpSync, existsSync, openSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { startFakeJellyfin } from './fake-jellyfin.mjs';
@@ -93,7 +94,7 @@ const UPDATE_GOLDEN = args.indexOf('--update-golden') >= 0;
 const BLK = 8;
 const MASKS = [[840, 0, 960, 64], [0, 0, 24, 24]];
 /** per screenshot: the settings panel shows the app version (changes with every release) */
-const SHOT_MASKS = { 'settings-panel': [[370, 136, 620, 156]] };
+const SHOT_MASKS = { 'settings-panel': [[370, 136, 620, 156]], 'seek-transition-frame': [[456, 240, 504, 288]] /* the spinner turns */ };
 const DIFF_LIMIT = 6; // blocks whose luma moved by more than DIFF_LUMA (noise: 0-1 block at 12)
 const DIFF_LUMA = 12;
 
@@ -278,13 +279,14 @@ function startTv() {
   const env = readFileSync(HERE + 'env.list', 'utf8').split('\n').filter((l) => l.trim()).join(',');
   TV.proc = spawn(HERE + 'enter.sh', ['/mtd_exe/exeDSP'], {
     detached: true,
-    stdio: ['ignore', 'ignore', 'ignore'],
+    // TVEMU_STDOUT=1: the firmware's own stdout/stderr (player [TIMECHECK] logs etc.) -> out/stdout.log
+    stdio: process.env.TVEMU_STDOUT ? ['ignore', openSync(OUT + 'stdout.log', 'w'), openSync(OUT + 'stdout.log', 'a')] : ['ignore', 'ignore', 'ignore'],
     env: Object.assign({}, process.env, {
       TVEMU: TVEMU,
       TVEMU_OUT: OUT,
       GUEST_CWD: '/mtd_exe',
       GUEST_PRELOAD: '/.emu/hwshim.so',
-      QEMU_OPTS: '-E ' + env + ',HWSHIM_APP=file:///mtd_down/widgets/user/SamsungMapleFin/index-emu.html',
+      QEMU_OPTS: '-E ' + env + ',HWSHIM_APP=file:///mtd_down/widgets/user/SamsungMapleFin/index-emu.html,HWSHIM_UPDLOG=1' + (process.env.TVEMU_ENV ? ',' + process.env.TVEMU_ENV : ''),
     }),
   });
 }

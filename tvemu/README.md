@@ -39,3 +39,11 @@ npm run build && node tvemu/run.mjs --tests site-shots --site && tvemu/publish-s
 ```
 
 `--site` serves the fake server as `http://jellyfin.local:8096` (an `/etc/hosts` entry in the guest) and keeps Maple's focus box of the key anchor off screen. `tour.mjs` is a read-only screenshot tour of every screen for a visual review, also against a real server: `--settings <app settings.json>`. In that mode `page/EmuGuard.js` answers every request that would change something on the server locally.
+
+Research knobs (see `docs/native-player.md`):
+- Every screen update is logged with a ms timestamp (`UPD <ms mod 1e9> <screen> x,y wxh` in `out/hw.log`).
+- `TVEMU_ENV=HWSHIM_FRAME_MS=40`: a frame every 40 ms, whether the screen is quiet or not.
+- `TVEMU_ENV=HWSHIM_PLAYER=1`: the REAL native player. Globals the skipped TV boot would create become null devices; it then opens HLS streams (no decoder, no events).
+- `TVEMU_STDOUT=1` (+ `HWSHIM_LINEBUF=1`): the firmware's own stdout in `out/stdout.log`.
+- `research-paint.mjs` and `research-player.mjs`: the experiments behind the seek transition (`--tests research-paint`).
+- `page/EmuPlayer.js`: `window.EMU_STOP_MS` makes `Stop()` block the JS thread; `window.EMU_HOLD` keeps a new stream opening.

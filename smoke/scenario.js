@@ -326,7 +326,7 @@ SamsungMapleFin.key({ keyCode: 5 }); key(29443);
 check(called('JumpForward') === 'JumpForward 10', 'plugin: seek +10 -> native JumpForward');
 JCPlayer.OnCurrentPlayTime(342000);
 __calls = [];
-SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(0);
 check(called('JumpForward') === 'JumpForward 240' && __html('p-state').indexOf('9:42') >= 0, 'plugin: ff x3 accelerates 60+60+120 -> one native JumpForward 240, status "Przewijanie do 9:42": ' + __html('p-state'));
 __drain();
 check(called('ResumePlay ').indexOf('ResumePlay 582 ') === 0 && called('ResumePlay ').indexOf('StartTimeTicks') < 0, 'forward jump had no effect after 3 s -> restart at 582 s via ResumePlay: ' + called('ResumePlay '));
@@ -336,9 +336,17 @@ check(__http.join('\n').indexOf('first%20frame%20at%20the%20new%20position') >= 
 __calls = [];
 SamsungMapleFin.key({ keyCode: 4 }); SamsungMapleFin.key({ keyCode: 29443 });
 var __busy = __html('p-busyt');
-__drain();
+var __c0 = __calls.join(',');
+check(__vis('p-xf') === 'visible' && __vis('p-spin') === 'visible' && __vis('p-busy') === 'visible' && __c0.indexOf('Stop') < 0 && __c0.indexOf('Play') < 0,
+  'OK: target frame + spinner + target pill up at once; native Stop / Play only in a later task (Maple paints first): ' + __c0);
+__drainTo(5000); // (not __drain: that would also fire the frame's 90 s safety timeout)
 check(called('JumpBackward') === '' && __calls.join(',').indexOf('Stop') >= 0 && called('ResumePlay ').indexOf('ResumePlay 573 ') === 0 && __busy.indexOf('9:33') >= 0,
   'backward: Stop + immediate restart at 573 s, busy "Przewijanie do 9:33…": ' + __calls.join(',').substring(0, 60) + ' / ' + __busy + ' / ' + called('ResumePlay ').substring(0, 20));
+check(__vis('p-xf') === 'visible', 'frame stays up until the video is at the target');
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(574000);
+check(__vis('p-spin') === 'hidden' && __vis('p-xf') === 'visible', 'first time update at the target: spinner off, frame fading');
+__drain();
+check(__vis('p-xf') === 'hidden' && __vis('p-busy') === 'hidden', 'frame faded out, pill gone: frame ' + __vis('p-xf') + ', pill ' + __vis('p-busy') + ' "' + __html('p-busyt') + '" ' + desc());
 
 // plugin feature 'start-sec': resume = trimmed playlist (SmfStartSec) + plain Play, offset from the tag
 __routes.unshift([/SamsungMapleFin\/Hls\/m1\/main\.m3u8\?.*SmfStartSec=330.*SmfInfo=1/, '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:54\n#EXT-X-SMF-START:326.5\n#EXTINF:6.0,\nhls1/main/54.ts\n']);
