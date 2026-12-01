@@ -10,7 +10,8 @@
     "build:debug": "node gen-assets.mjs && node tools/i18n-sync.mjs && node check-i18n.mjs && tsc -p . && npm run lint && vite build --mode debug && node tools/manifest.mjs dist-debug && node check-es3.mjs dist-debug/app.js && node smoke-sm16.mjs dist-debug",
     "build:all": "npm run build && npm run build:debug",
     "lint": "node tools/lint/node_modules/eslint/bin/eslint.js --max-warnings 0 src",
-    "gallery:shots": "node gen-assets.mjs && node tools/i18n-sync.mjs && node gallery/shots.mjs"
+    "gallery:shots": "node gen-assets.mjs && node tools/i18n-sync.mjs && node gallery/shots.mjs",
+    "test:tv": "node tvemu/run.mjs"
   },
   "devDependencies": {
     "@babel/core": "^8.1.4",

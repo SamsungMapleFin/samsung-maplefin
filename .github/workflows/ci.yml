@@ -162,3 +162,81 @@ jobs:
           fi
           npm run build
           npm run build:debug
+
+  # Render tests in the TV's real browser: the official firmware's exeDSP + Maple 5.1 under qemu-arm,
+  # booted straight into the browser (tvemu/, npm run test:tv), the app driven with remote keys against
+  # a fake Jellyfin with the gallery's Blender open-movie fixtures. Screenshots of what Maple drew are
+  # uploaded as an artifact. Needs the same SAMYGO_SECRET as tv-engine (skipped without it); the
+  # firmware is downloaded from Samsung and the prepared emulator (~270 MB) lives only in the Actions
+  # cache, nothing is committed.
+  tv-render:
+    runs-on: ubuntu-24.04
+    env:
+      SAMYGO_SECRET: ${{ secrets.SAMYGO_SECRET }}
+      FIRMWARE_URL: ${{ inputs.firmware_url }}
+    steps:
+      - name: Check prerequisites
+        id: pre
+        run: |
+          if [ -z "$SAMYGO_SECRET" ]; then
+            echo "::notice::TV render tests skipped: repository secret SAMYGO_SECRET is not set (see README)"
+            exit 0
+          fi
+          URL=${FIRMWARE_URL:-$DEFAULT_FIRMWARE_URL}
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf '%s' "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.pre.outputs.url != ''
+
+      - name: Cache the prepared TV emulator
+        if: steps.pre.outputs.url != ''
+        id: tvcache
+        uses: actions/cache@v4
+        with:
+          path: ~/tvemu
+          key: tvemu-${{ steps.pre.outputs.key }}-${{ hashFiles('tvemu/prepare.sh', 'tvemu/src/*', '.github/ci/tv-engine/decrypt-sec.py') }}
+
+      - name: Install qemu-user-static, allow user namespaces
+        if: steps.pre.outputs.url != ''
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static
+          # tvemu/enter.sh runs the guest in an unprivileged user + mount + pid namespace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Download firmware and prepare the emulator
+        if: steps.pre.outputs.url != '' && steps.tvcache.outputs.cache-hit != 'true'
+        env:
+          URL: ${{ steps.pre.outputs.url }}
+        run: |
+          sudo apt-get install -y -q 7zip squashfs-tools clang lld fonts-liberation fonts-dejavu-core
+          if ! curl -sSfL --retry 3 -o "$RUNNER_TEMP/firmware.exe" "$URL"; then
+            echo "::warning::firmware download failed ($URL); TV render tests skipped"
+            exit 0
+          fi
+          tvemu/prepare.sh "$RUNNER_TEMP/firmware.exe" ~/tvemu
+          rm -f "$RUNNER_TEMP/firmware.exe"
+
+      - name: Check the emulator
+        if: steps.pre.outputs.url != ''
+        id: ready
+        run: |
+          if [ -x ~/tvemu/root/mtd_exe/exeDSP ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: ./.github/actions/setup
+        if: steps.ready.outputs.ok == '1'
+
+      - name: Release build + TV render tests
+        if: steps.ready.outputs.ok == '1'
+        env:
+          CI_REQUIRE_TV: '1'
+        run: |
+          npm run build
+          TVEMU=$HOME/tvemu npm run test:tv
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.ready.outputs.ok == '1'
+        with:
+          name: tv-render-${{ github.sha }}
+          path: tvemu/out/
+          retention-days: 30
