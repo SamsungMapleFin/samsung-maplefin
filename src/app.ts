@@ -147,6 +147,18 @@ export function go(name: string, params?: ScreenParams): void {
   show(e, false);
 }
 
+/** swap the top screen for another (player -> next episode's details: RETURN goes where the player
+ *  would have gone) */
+export function replace(name: string, params?: ScreenParams): void {
+  const s = app.screens[name];
+  if (!s) return;
+  hideTop();
+  app.stack.pop();
+  const e = { screen: s, params: params || {} };
+  app.stack.push(e);
+  show(e, false);
+}
+
 /** replace the whole stack (login -> home, logout -> login) */
 export function reset(name: string, params?: ScreenParams): void {
   hideTop();

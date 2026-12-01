@@ -4,7 +4,7 @@
 // under the image. Focus is NOT part of the card (focusring.ts draws around it).
 import { t } from '../i18n';
 import { type Item, posterUrl, thumbUrl } from '../jellyfin/api';
-import { fmtRuntime } from '../util';
+import { fmtRuntime, fmtTime, ticksToSec } from '../util';
 import { asset, bar, div, esc, line, photo } from './dom';
 import { clampHtml } from './text';
 
@@ -36,6 +36,9 @@ export function captionLines(it: Item): [string, string] {
   if (it.Type === 'Episode') return [it.SeriesName || it.Name, episodeCode(it) + it.Name];
   if (it.Type === 'CollectionFolder' || it.Type === 'UserView') return [it.Name, ''];
   if (it.Type === 'Search') return [it.Name, ''];
+  if (it.Type === 'Person') return [it.Name, it.Role || ''];
+  if (it.Type === 'Chapter') return [it.Name, fmtTime(ticksToSec(it.StartPositionTicks))];
+  if (it.Type === 'BoxSet' || it.Type === 'Playlist') return [it.Name, it.ChildCount ? String(it.ChildCount) : ''];
   const sub: string[] = [];
   if (it.ProductionYear) sub.push(String(it.ProductionYear));
   if (it.Type === 'Series') sub.push(t('seasons') + ': ' + (it.ChildCount || '?'));

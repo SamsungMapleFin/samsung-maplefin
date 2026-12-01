@@ -1,6 +1,7 @@
 // Audio / subtitle track choice: user's Jellyfin preferences (default Polish), remembered per
 // series (or per movie). Text subtitles are rendered by the app (ui/subs.ts), image subtitles
 // are burned in by the server (SubtitleMethod=Encode -> video transcode).
+import { drawable } from '../ui/wgl4';
 import { log } from '../debug';
 import { langName, pickLang, t } from '../i18n';
 import { type SubMethod, getStore, setStore, settings } from '../settings';
@@ -72,7 +73,13 @@ export function streamsOf(ms: MediaSource | undefined, type: string): MediaStrea
 
 export function trackLabel(s: MediaStream | null): string {
   if (!s) return t('off');
-  return s.DisplayTitle || s.Title || s.Language || s.Codec || '#' + s.Index;
+  const full = s.DisplayTitle || s.Title || s.Language || s.Codec || '#' + s.Index;
+  if (drawable(full)) return full;
+  // a track title the TV font cannot draw (e.g. Japanese): leave that part out instead of boxes
+  const parts = full.split(' - ');
+  const keep: string[] = [];
+  for (let i = 0; i < parts.length; i++) if (drawable(parts[i])) keep.push(parts[i]);
+  return keep.length ? keep.join(' - ') : s.Language || s.Codec || '#' + s.Index;
 }
 
 /** short label for buttons: the language's own name ("Polski", "English", "Deutsch"), else the code */

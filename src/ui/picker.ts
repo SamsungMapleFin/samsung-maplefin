@@ -1,4 +1,4 @@
-// Picker overlay (select box): a long list of choices on the solid panel PNG, 10 visible rows,
+// Picker overlay (select box): a long list of choices on the solid panel PNG, 12 visible rows,
 // pages when the focus leaves them, arrows + OK, RETURN cancels; the current value is marked.
 // Focus = class swap of two 560x36 rows.
 import { app, uiGen } from '../app';
@@ -10,7 +10,7 @@ export interface PickItem {
   value: string;
 }
 
-const ROWS = 10;
+const ROWS = 12; // 62 + 12 x 36 = 494 inside the 530 px panel
 const ROW_STEP = 36;
 
 const PK = {
@@ -30,10 +30,11 @@ function make(): void {
   if (PK.made && PK.uiGen === uiGen()) return;
   PK.uiGen = uiGen();
   PK.made = true;
-  const r = mk(byId('app')!, 'pick', '', 160, 50, 640, 440);
+  // the settings panel's footprint (160,5 640x530): opened from there it covers it exactly
+  const r = mk(byId('app')!, 'pick', '', 160, 5, 640, 530);
   r.style.zIndex = '38'; // above the settings panel
   r.style.visibility = 'hidden';
-  r.innerHTML = asset('panel', 0, 0, 640, 440) + '<div id="pk-title" class="t s22 b c1" style="left:40px;top:20px;width:460px;height:28px"></div>' +
+  r.innerHTML = asset('panel-tall', 0, 0, 640, 530) + '<div id="pk-title" class="t s22 b c1" style="left:40px;top:20px;width:460px;height:28px"></div>' +
     '<div id="pk-page" class="t r s13 c2" style="left:500px;top:28px;width:100px;height:18px"></div>' +
     '<div id="pk-rows" style="left:40px;top:62px;width:560px;height:' + ROWS * ROW_STEP + 'px"></div>';
   PK.root = r;
@@ -60,17 +61,24 @@ export function pickerOpen(): boolean {
   return PK.open;
 }
 
-export function openPicker(title: string, items: PickItem[], current: string, onPick: (v: string) => void): void {
+/** focus: value to put the focus on (default: the current value) */
+export function openPicker(title: string, items: PickItem[], current: string, onPick: (v: string) => void, focus?: string): void {
   make();
   PK.items = items;
   PK.current = current;
   PK.onPick = onPick;
   PK.idx = 0;
-  for (let i = 0; i < items.length; i++) if (items[i].value === current) PK.idx = i;
+  const f = focus !== undefined ? focus : current;
+  for (let i = 0; i < items.length; i++) if (items[i].value === f) PK.idx = i;
   PK.open = true;
   setHtml(byId('pk-title'), esc(title));
   render();
   vis(PK.root, true);
+}
+
+/** close without picking (the screen under it went away) */
+export function closePicker(): void {
+  if (PK.open) close();
 }
 
 function close(): void {

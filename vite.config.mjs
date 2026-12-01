@@ -5,8 +5,9 @@
 import { defineConfig } from 'vite';
 import { transformAsync } from '@babel/core';
 import { minify } from 'terser';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fxImage } from './gallery/fx-images.mjs';
 
 const require = createRequire(import.meta.url);
 const read = (id) => readFileSync(require.resolve(id), 'utf8');
@@ -102,49 +103,15 @@ function readEnv(file) {
   return out;
 }
 
-/**
- * dev server only: images of the screen gallery's fixture "server" (/fx/...): open-movie posters and
- * stills from gallery/media (CREDITS.md), pre-sized to what the app requests
- */
+/** dev server only: images of the screen gallery's fixture "server" (/fx/..., gallery/fx-images.mjs) */
 function galleryImages() {
-  const dir = new URL('./gallery/media/', import.meta.url).pathname;
   return {
     name: 'gallery-images',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url || req.url.indexOf('/fx/') !== 0) return next();
-        const u = new URL(req.url, 'http://x');
-        const p = u.searchParams;
-        const idx = JSON.parse(readFileSync(dir + 'index.json', 'utf8'));
-        let w = Number(p.get('fillWidth') || p.get('w') || 320);
-        let h = Number(p.get('fillHeight') || p.get('h') || 146);
-        let m = /\/Items\/([^/]+)\/Images\/([A-Za-z]+)/.exec(u.pathname);
-        let id = m ? m[1] : '';
-        const type = m ? m[2] : 'Trickplay';
-        if (!m) {
-          m = /\/Trickplay\/([^/]+)\//.exec(u.pathname);
-          id = m ? m[1] : '';
-        }
-        const e = idx[id];
-        if (!e || type === 'Logo') {
-          res.statusCode = 404;
-          return res.end();
-        }
-        const key = type === 'Backdrop' ? e.backdrop || e.still : h > w && e.poster ? e.poster : e.still || e.poster;
-        let file = dir + key + '-' + w + 'x' + h + '.jpg';
-        if (!existsSync(file)) {
-          // nearest pre-sized variant of the same image
-          const all = readdirSync(dir).filter((f) => f.indexOf(key + '-') === 0);
-          all.sort((a, b) => Math.abs(parseInt(a.split('-').pop()) - w) - Math.abs(parseInt(b.split('-').pop()) - w));
-          if (!all.length) {
-            res.statusCode = 404;
-            return res.end();
-          }
-          file = dir + all[0];
-        }
-        res.setHeader('Content-Type', 'image/jpeg');
-        res.end(readFileSync(file));
+        fxImage(req.url.slice(3), res);
       });
     },
   };

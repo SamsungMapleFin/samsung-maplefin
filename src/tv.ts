@@ -11,6 +11,7 @@ import { cueIndex, cueLines, loadSubs, subsFocus } from './ui/subs';
 import { applySubMethod, isTextSub } from './jellyfin/tracks';
 import { subtitleProfiles } from './jellyfin/profile';
 import { settings } from './settings';
+import { recentLines } from './debug';
 
 export function boot(): void {
   bootApp(samsung);
@@ -24,4 +25,5 @@ export function key(ev: { keyCode: number }): void {
 /** subtitle engine for tests / remote debugging */
 export const subs = { load: loadSubs, cueIndex: cueIndex, cueLines: cueLines, focus: subsFocus, applyMethod: applySubMethod, isText: isTextSub, profiles: subtitleProfiles, settings: settings };
 
-export { app, config, streamEnv, debugCommand as cmd, mirrorChunk as mirror };
+/** the in-memory log (Settings -> Logs): tests read it to explain failures */
+export { app, config, streamEnv, debugCommand as cmd, mirrorChunk as mirror, recentLines as logs };

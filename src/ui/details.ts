@@ -2,31 +2,45 @@ import { t } from '../i18n';
 import { IMG } from '../config';
 // Details (DOM). Hero (logo/title, meta, overview) set once per item, backdrop on the ImageViewer
 // plane (or the poster on the right when there is no hardware backdrop).
-//  - Movie / Episode / Video : pill buttons (resume / from the beginning / all episodes) + audio / subtitles
-//  - Series                  : season tabs + episode list (thumb, progress, watched) in pages of 3
-// Focus: buttons / tabs swap their class (two small boxes), episode rows get the focus ring.
-import { backdropItemChanging, backdropOnPlane, fail, go, perfMark, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
-import { type Item, backdropUrl, imageUrl, posterUrl } from '../jellyfin/api';
+//  - Movie / Episode / Video : pill buttons (resume / from the beginning / all episodes), then audio /
+//    subtitles / watched / favourite; DOWN again = the "more" page: rows of scenes (chapters), cast &
+//    crew, more like this, trailers + special features (hero clipped, strip like Home's)
+//  - Series                  : watched (season) / favourite (series) buttons, season tabs + episode
+//    list (thumb, progress, watched) in pages of 3
+// Focus: buttons / tabs swap their class (two small boxes), episode rows / cards get the focus ring.
+import { backdropItemChanging, backdropOnPlane, fail, go, perfMark, toast, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
+import { type Item, type UserData, api, backdropUrl, imageUrl, posterUrl } from '../jellyfin/api';
 import { FRESH_MS, cacheAge, cachedApi, itemKey, peekItem } from '../jellyfin/prefetch';
 import { log } from '../debug';
 import { type TrackSel, chooseTracks, find, saveChoice, shortLabel, streamsOf } from '../jellyfin/tracks';
 import type { Key } from '../platform/types';
 import { fmtRuntime, fmtTime, ticksToSec } from '../util';
-import { episodeCode } from './cards';
-import { asset, bar, byId, disp, div, esc, line, photo, setClass, setHtml, setPage } from './dom';
-import { ringBox, ringHide } from './focusring';
+import { type CardSize, SMALL, THUMB, cardHtml, episodeCode } from './cards';
+import { asset, bar, byId, disp, div, esc, line, move, photo, setClass, setHtml, setPage } from './dom';
+import { counterHide, counterShow, ringBox, ringHide, ringShow } from './focusring';
+import { textWidth } from './fontmetrics';
+import { drawable } from './wgl4';
 import { Grid } from './grid';
 import { heroHtml } from './hero';
 import { playItem } from './player';
 import { openTracks } from './trackmenu';
 
 interface Btn {
-  id: 'resume' | 'play' | 'restart' | 'series' | 'audio' | 'sub';
+  id: 'resume' | 'play' | 'restart' | 'series' | 'audio' | 'sub' | 'played' | 'fav' | 'splayed' | 'sfav';
   label: string;
   icon: string;
 }
 
-type Area = 'buttons' | 'tracks' | 'seasons' | 'episodes';
+type Area = 'buttons' | 'tracks' | 'sbtns' | 'seasons' | 'episodes' | 'more';
+
+/** a row of the "more" page */
+interface MoreRow {
+  kind: 'chapters' | 'cast' | 'similar' | 'extras';
+  title: string;
+  size: CardSize;
+  grid: Grid<Item>;
+  titleW: number;
+}
 
 const BTN_Y = 344;
 const TRK_Y = 398;
@@ -38,6 +52,12 @@ const EP_STEP = 68;
 const EP_IMG = { w: 112, h: 63 };
 const BTN_STEP = 226;
 const TAB_STEP = 158;
+const SBTN_Y = 240;
+/** the "more" page strip (same geometry as Home's) */
+const MORE_Y = 256;
+const MORE_CARDS_Y = 32;
+// logo / title (104) + meta + 4 overview lines = 226 px: the box must not clip the last line
+const HERO_H = 232;
 
 const D = {
   /** UI generation the DOM was built for (language switch rebuilds everything) */
@@ -55,7 +75,14 @@ const D = {
   epFirst: -1,
   tabFirst: -1,
   buttons: new Grid<Btn>({ cols: 3, rows: 1, cellW: BTN_STEP, cellH: 44 }),
-  tracks: new Grid<Btn>({ cols: 2, rows: 1, cellW: BTN_STEP, cellH: 44 }),
+  tracks: new Grid<Btn>({ cols: 4, rows: 1, cellW: BTN_STEP, cellH: 44 }),
+  /** series: watched (season) / favourite (series) */
+  sbtns: new Grid<Btn>({ cols: 2, rows: 1, cellW: BTN_STEP, cellH: 44 }),
+  more: [] as MoreRow[],
+  moreCur: 0,
+  moreFor: '',
+  moreKey: '',
+  moreTimer: 0 as unknown as ReturnType<typeof setTimeout>,
   seasons: new Grid<Item>({ cols: 5, rows: 1, cellW: TAB_STEP, cellH: 36 }),
   episodes: new Grid<Item>({ cols: 1, rows: 3, cellW: EP_W, cellH: EP_STEP }),
 };
@@ -65,13 +92,16 @@ function ensureRoot(): void {
   D.uiGen = uiGen();
   const r = screenRoot('details');
   r.innerHTML =
-    '<div id="d-hero" style="left:32px;top:64px;width:640px;height:220px"></div>' +
+    '<div id="d-hero" style="left:32px;top:64px;width:640px;height:' + HERO_H + 'px;overflow:hidden"></div>' +
     '<div id="d-poster" style="left:748px;top:76px;width:180px;height:270px"></div>' +
     '<div id="d-msg" class="t s22 c2" style="left:32px;top:120px;width:700px;height:30px"></div>' +
     // movie / episode
     '<div id="d-btns" style="left:0px;top:' + BTN_Y + 'px;width:960px;height:44px"></div>' +
     '<div id="d-trks" style="left:0px;top:' + TRK_Y + 'px;width:960px;height:44px"></div>' +
     '<div id="d-prog" style="left:32px;top:460px;width:600px;height:24px"></div>' +
+    '<div id="d-hint" class="t s13 c3" style="left:32px;top:500px;width:896px;height:18px"></div>' +
+    '<div id="d-more" style="left:0px;top:' + MORE_Y + 'px;width:960px;height:' + (540 - MORE_Y) + 'px;display:none"></div>' +
+    '<div id="d-sbtns" style="left:0px;top:' + SBTN_Y + 'px;width:960px;height:44px"></div>' +
     // series
     '<div id="d-tabs" style="left:0px;top:' + TAB_Y + 'px;width:960px;height:40px"></div>' +
     '<div id="d-list" style="left:0px;top:' + LIST_Y + 'px;width:960px;height:' + (540 - LIST_Y) + 'px"></div>';
@@ -104,6 +134,10 @@ function setBtnFocus(prefix: string, g: Grid<Btn>, i: number, f: boolean): void 
 function renderButtons(): void {
   setHtml(byId('d-btns'), btnHtml(D.buttons, 'db', D.area === 'buttons'));
   setHtml(byId('d-trks'), btnHtml(D.tracks, 'dt', D.area === 'tracks'));
+}
+
+function renderSeriesButtons(): void {
+  setHtml(byId('d-sbtns'), btnHtml(D.sbtns, 'ds', D.area === 'sbtns'));
 }
 
 function renderProgress(it: Item): void {
@@ -185,14 +219,25 @@ function updateFocus(): void {
     ringHide();
     return;
   }
+  counterHide();
   if (D.area === 'episodes' && D.episodes.total) {
     const g = D.episodes;
     ringBox(32, LIST_Y + 2 + (g.index - g.range()[0]) * EP_STEP, EP_W, EP_H);
+  } else if (D.area === 'more' && D.more[D.moreCur]) {
+    const r = D.more[D.moreCur];
+    const g = r.grid;
+    if (!g.current()) {
+      ringHide();
+      return;
+    }
+    ringShow(32 + (g.index - g.range()[0]) * r.size.stepX, MORE_Y + MORE_CARDS_Y, r.size.w, r.size.h);
+    if (g.total > 1) counterShow(32 + r.titleW + 12, MORE_Y + 8, g.index + 1 + ' / ' + g.total);
   } else ringHide();
 }
 
 function grid(a: Area): Grid<Btn> | Grid<Item> {
-  return a === 'buttons' ? D.buttons : a === 'tracks' ? D.tracks : a === 'seasons' ? D.seasons : D.episodes;
+  if (a === 'more') return D.more[D.moreCur] ? D.more[D.moreCur].grid : D.episodes;
+  return a === 'buttons' ? D.buttons : a === 'tracks' ? D.tracks : a === 'sbtns' ? D.sbtns : a === 'seasons' ? D.seasons : D.episodes;
 }
 
 /** focus leaves / enters an area: only the two involved small elements change */
@@ -201,9 +246,13 @@ function setArea(a: Area): void {
   D.area = a;
   if (old === 'buttons') setBtnFocus('db', D.buttons, D.buttons.index, false);
   if (old === 'tracks') setBtnFocus('dt', D.tracks, D.tracks.index, false);
+  if (old === 'sbtns') setBtnFocus('ds', D.sbtns, D.sbtns.index, false);
   if (old === 'seasons') refreshTab(D.seasons.index);
+  if (old === 'more' && a !== 'more') showMorePage(false);
+  if (a === 'more' && old !== 'more') showMorePage(true);
   if (a === 'buttons') setBtnFocus('db', D.buttons, D.buttons.index, true);
   if (a === 'tracks') setBtnFocus('dt', D.tracks, D.tracks.index, true);
+  if (a === 'sbtns') setBtnFocus('ds', D.sbtns, D.sbtns.index, true);
   if (a === 'seasons') refreshTab(D.seasons.index);
   updateFocus();
 }
@@ -213,7 +262,8 @@ function setArea(a: Area): void {
 function buildButtons(it: Item): void {
   const pos = ticksToSec(it.UserData && it.UserData.PlaybackPositionTicks);
   const btns: Btn[] = [];
-  if (pos > 0) btns.push({ id: 'resume', label: t('resumeAt', fmtTime(pos)), icon: 'play' });
+  // "Resume 1:02:13": the long "Resume from {0}" lost the time to the ellipsis in a 210 px pill
+  if (pos > 0) btns.push({ id: 'resume', label: t('resume') + ' ' + fmtTime(pos), icon: 'play' });
   btns.push(pos > 0 ? { id: 'restart', label: t('playFromBeginning'), icon: 'restart' } : { id: 'play', label: t('play'), icon: 'play' });
   if (it.Type === 'Episode' && it.SeriesId) btns.push({ id: 'series', label: t('allEpisodes'), icon: 'list' });
   D.buttons.setItems(btns);
@@ -227,16 +277,98 @@ function buildTracks(it: Item): void {
   const ms = it.MediaSources && it.MediaSources[0];
   const audios = streamsOf(ms, 'Audio');
   const subs = streamsOf(ms, 'Subtitle');
-  if (!ms || (audios.length < 2 && !subs.length)) {
-    D.sel = null;
-    D.tracks.setItems([]);
-    return;
+  const btns: Btn[] = [];
+  if (!ms || (audios.length < 2 && !subs.length)) D.sel = null;
+  else {
+    if (!D.sel) D.sel = chooseTracks(it, ms);
+    btns.push({ id: 'audio', label: t('audio') + ': ' + shortLabel(find(ms, D.sel.audio)), icon: 'audio' });
+    btns.push({ id: 'sub', label: t('subtitles') + ': ' + shortLabel(find(ms, D.sel.sub)), icon: 'sub' });
   }
-  if (!D.sel) D.sel = chooseTracks(it, ms);
-  D.tracks.setItems([
-    { id: 'audio', label: t('audio') + ': ' + shortLabel(find(ms, D.sel.audio)), icon: 'audio' },
-    { id: 'sub', label: t('subtitles') + ': ' + shortLabel(find(ms, D.sel.sub)), icon: 'sub' },
-  ]);
+  btns.push(playedBtn('played', it.UserData));
+  btns.push(favBtn('fav', it.UserData));
+  const idx = D.tracks.index;
+  D.tracks.setItems(btns);
+  D.tracks.index = Math.min(idx, btns.length - 1);
+}
+
+/** watched toggle: the icon shows the state (check = watched, circle = not) */
+function playedBtn(id: 'played' | 'splayed', ud: UserData | undefined): Btn {
+  const on = !!(ud && ud.Played);
+  return { id: id, label: on ? t('watched') : t('unplayed'), icon: on ? 'check' : 'circle' };
+}
+
+function favBtn(id: 'fav' | 'sfav', ud: UserData | undefined): Btn {
+  return { id: id, label: t('favorite'), icon: ud && ud.IsFavorite ? 'heart' : 'heart0' };
+}
+
+function buildSeriesButtons(): void {
+  const it = D.item;
+  if (!it) return;
+  const s = D.seasons.items[D.seasons.index];
+  const btns: Btn[] = [];
+  const cur = seasonShown();
+  if (cur) btns.push(playedBtn('splayed', cur.UserData));
+  else if (s) btns.push(playedBtn('splayed', s.UserData));
+  btns.push(favBtn('sfav', it.UserData));
+  const idx = D.sbtns.index;
+  D.sbtns.setItems(btns);
+  D.sbtns.index = Math.min(idx, btns.length - 1);
+  renderSeriesButtons();
+}
+
+function seasonShown(): Item | null {
+  for (let i = 0; i < D.seasons.total; i++) if (D.seasons.items[i] && D.seasons.items[i]!.Id === D.shownSeason) return D.seasons.items[i]!;
+  return null;
+}
+
+/** watched / favourite toggles (movie, episode, season, series) */
+function toggleUserData(b: Btn): void {
+  const it = D.item;
+  if (!it) return;
+  const season = b.id === 'splayed' ? seasonShown() : null;
+  const target = season || it;
+  const ud = target.UserData || {};
+  const fav = b.id === 'fav' || b.id === 'sfav';
+  const on = fav ? !ud.IsFavorite : !ud.Played;
+  const gen = D.gen;
+  const req = fav ? api.setFavorite(target.Id, on) : api.setPlayed(target.Id, on);
+  log('details', (fav ? 'favorite ' : 'played ') + target.Type + ' ' + target.Name + ' -> ' + on);
+  req.then((nud) => {
+    if (gen !== D.gen) return;
+    // the answer is the new UserItemData; keep what it does not carry
+    const merged: UserData = {};
+    for (const k in ud) (merged as { [k: string]: unknown })[k] = (ud as { [k: string]: unknown })[k];
+    if (nud) for (const k2 in nud) (merged as { [k: string]: unknown })[k2] = (nud as { [k: string]: unknown })[k2];
+    if (fav) merged.IsFavorite = on;
+    else merged.Played = on;
+    target.UserData = merged;
+    cachedApi.forget(itemKey(target.Id));
+    if (it.SeriesId) cachedApi.forget(itemKey(it.SeriesId));
+    if (season || it.Type === 'Episode') cachedApi.forget('eps:' + (it.SeriesId || it.Id) + ':' + (season ? season.Id : it.SeasonId || ''));
+    if (season) cachedApi.forget('seasons:' + it.Id);
+    if (!D.active) return;
+    if (it.Type === 'Series') {
+      buildSeriesButtons();
+      if (season) {
+        // every episode's watched mark changed
+        cachedApi.episodes(it.Id, season.Id).then((res) => {
+          if (gen !== D.gen || !D.active || D.shownSeason !== season.Id) return;
+          const g = D.episodes;
+          const idx = g.index;
+          g.setItems((res && res.Items) || []);
+          g.focusIndex(Math.min(idx, g.total - 1));
+          renderList();
+          updateFocus();
+        }, () => {});
+      }
+    } else {
+      const area = D.area;
+      buildButtons(it);
+      D.area = area;
+      renderButtons();
+      renderProgress(it);
+    }
+  }, fail('details'));
 }
 
 function onDetailsTrack(kind: 'audio' | 'sub', index: number): void {
@@ -267,6 +399,7 @@ function loadSeasons(it: Item): void {
     D.loading = false;
     if (!s.length) {
       renderTabs();
+      buildSeriesButtons();
       return;
     }
     showSeason();
@@ -284,6 +417,7 @@ function showSeason(): void {
   D.epsLoading = true;
   renderTabs();
   renderList();
+  buildSeriesButtons();
   updateFocus();
   const gen = D.gen;
   cachedApi.episodes(it.Id, s.Id).then((res) => {
@@ -322,12 +456,15 @@ function showItem(it: Item): void {
     }),
   );
   // no hardware backdrop: the poster on the right (static per item)
-  const pu = backdropOnPlane() || it.Type === 'Episode' ? '' : posterUrl(it, 180, 270);
+  // (not for a series: its season tabs and episode rows run under the poster's place)
+  const pu = backdropOnPlane() || it.Type === 'Episode' || series ? '' : posterUrl(it, 180, 270);
   setPage(byId('d-poster'), pu ? div('ph', 0, 0, 180, 270, photo(pu, 0, 0) + asset('m-poster-l', 0, 0, 180, 270)) : '');
   perfMark('details hero', t0);
   disp(byId('d-btns'), !series);
   disp(byId('d-trks'), !series);
   disp(byId('d-prog'), !series);
+  disp(byId('d-hint'), !series);
+  disp(byId('d-sbtns'), series);
   disp(byId('d-tabs'), series);
   disp(byId('d-list'), series);
 }
@@ -350,6 +487,14 @@ function load(id: string): void {
   disp(byId('d-prog'), false);
   disp(byId('d-tabs'), false);
   disp(byId('d-list'), false);
+  disp(byId('d-sbtns'), false);
+  disp(byId('d-hint'), false);
+  showMorePage(false);
+  D.more = [];
+  D.moreCur = 0;
+  D.moreFor = '';
+  setHtml(byId('d-hint'), '');
+  clearTimeout(D.moreTimer);
   const age = cacheAge(itemKey(id));
   const t0 = new Date().getTime();
   cachedApi.item(id).then((it) => {
@@ -358,7 +503,7 @@ function load(id: string): void {
     if (age > FRESH_MS) refreshInBackground(id, gen);
     D.item = it;
     D.sel = null;
-    setHeaderTitle(it.Type === 'Episode' ? (it.SeriesName || '') + ' ' + episodeCode(it) : '');
+    setHeaderTitle(it.Type === 'Episode' ? ((it.SeriesName || '') + ' ' + episodeCode(it)).replace(/\s+$/, '') : '');
     showItem(it);
     // the backdrop is set once per item (ImageViewer, after the quiet time)
     wantBackdrop(backdropUrl(it, 960, 540), 0);
@@ -375,9 +520,171 @@ function load(id: string): void {
       buildButtons(it);
       renderButtons();
       renderProgress(it);
+      // the extra rows a moment later: the details' own images first
+      D.moreTimer = setTimeout(function () {
+        if (gen === D.gen) loadMore(it);
+      }, 800);
     }
     updateFocus();
   }, fail('details'));
+}
+
+// ---------------- the "more" page ----------------
+
+function addMoreRow(kind: MoreRow['kind'], title: string, size: CardSize, items: Item[]): void {
+  if (!items.length) return;
+  const g = new Grid<Item>({ cols: size.poster ? 7 : 4, rows: 1, cellW: size.stepX, cellH: size.stepY });
+  g.setItems(items);
+  const row: MoreRow = { kind: kind, title: title, size: size, grid: g, titleW: Math.ceil(textWidth(title, 19, true)) };
+  // fixed order whatever arrives first: scenes, cast, similar, extras
+  const order = ['chapters', 'cast', 'similar', 'extras'];
+  let at = D.more.length;
+  for (let i = 0; i < D.more.length; i++) {
+    if (order.indexOf(D.more[i].kind) > order.indexOf(kind)) {
+      at = i;
+      break;
+    }
+  }
+  if (D.area === 'more' && at <= D.moreCur && D.more.length) D.moreCur++;
+  D.more.splice(at, 0, row);
+  renderHint();
+  if (D.area === 'more') {
+    D.moreKey = '';
+    renderMore();
+    updateFocus();
+  }
+}
+
+/** "▼  Scenes  •  Cast & Crew ..." under the buttons: there is more below */
+function renderHint(): void {
+  const parts: string[] = [];
+  for (let i = 0; i < D.more.length; i++) parts.push(D.more[i].title);
+  setHtml(byId('d-hint'), parts.length ? esc('\u25bc  ' + parts.join('   \u2022   ')) : '');
+}
+
+function loadMore(it: Item): void {
+  if (D.moreFor === it.Id) return;
+  D.moreFor = it.Id;
+  const gen = D.gen;
+  const ch = it.Chapters || [];
+  if (ch.length > 1) {
+    const cards: Item[] = [];
+    for (let i = 0; i < ch.length; i++) {
+      cards.push({ Id: it.Id, Name: ch[i].Name || t('scenes') + ' ' + (i + 1), Type: 'Chapter', IndexNumber: i, StartPositionTicks: ch[i].StartPositionTicks, ImageTags: ch[i].ImageTag ? { Chapter: ch[i].ImageTag! } : {} });
+    }
+    addMoreRow('chapters', t('scenes'), THUMB, cards);
+  }
+  const ppl = it.People || [];
+  const cast: Item[] = [];
+  for (let j = 0; j < ppl.length && cast.length < 40; j++) {
+    const p = ppl[j];
+    const role = p.Role || (p.Type ? personType(p.Type) : '');
+    let name = p.Name;
+    let sub = role;
+    // a name the TV font cannot draw (Japanese, Korean ...) would be a row of boxes: the role / character
+    // (usually in the library's metadata language) takes its place
+    if (!drawable(name) && role && drawable(role)) {
+      name = role;
+      sub = p.Role && p.Type ? personType(p.Type) : '';
+    }
+    cast.push({ Id: p.Id, Name: name, Type: 'Person', Role: sub, ImageTags: p.PrimaryImageTag ? { Primary: p.PrimaryImageTag } : {} });
+  }
+  addMoreRow('cast', t('castCrew'), SMALL, cast);
+  if (it.Type === 'Episode') return;
+  api.similar(it.Id, 14).then((res) => {
+    if (gen === D.gen) addMoreRow('similar', t('moreLikeThis'), SMALL, (res && res.Items) || []);
+  }, () => {});
+  // trailers + special features: one row (THUMB, played directly)
+  Promise.all([api.localTrailers(it.Id).then(undefined, () => [] as Item[]), api.specialFeatures(it.Id).then(undefined, () => [] as Item[])]).then((r) => {
+    if (gen !== D.gen) return;
+    const ex = (r[0] || []).concat(r[1] || []);
+    addMoreRow('extras', (r[0] && r[0].length ? t('trailers') + ' / ' : '') + t('specialFeatures'), THUMB, ex);
+  }, () => {});
+}
+
+function personType(type: string): string {
+  if (type === 'Director') return t('director');
+  if (type === 'Writer') return t('writer');
+  if (type === 'GuestStar') return t('guestStar');
+  return '';
+}
+
+/** page A (hero, buttons) <-> page B (clipped hero + the rows strip) */
+function showMorePage(on: boolean): void {
+  disp(byId('d-btns'), !on && !!D.item && D.item.Type !== 'Series');
+  disp(byId('d-trks'), !on && !!D.item && D.item.Type !== 'Series');
+  disp(byId('d-prog'), !on && !!D.item && D.item.Type !== 'Series');
+  disp(byId('d-hint'), !on && !!D.item && D.item.Type !== 'Series');
+  disp(byId('d-poster'), !on);
+  disp(byId('d-more'), on);
+  move(byId('d-hero'), 32, 64, 640, on ? MORE_Y - 64 - 4 : HERO_H);
+  if (on) {
+    D.moreKey = '';
+    renderMore();
+  } else counterHide();
+}
+
+/** the current row's visible page + a static peek of the next row (like Home) */
+function renderMore(): void {
+  const r = D.more[D.moreCur];
+  if (!r) {
+    setPage(byId('d-more'), div('t s15 c2', 32, 8, 600, 20, '\u2026'));
+    return;
+  }
+  const n = D.more[D.moreCur + 1];
+  const key = D.moreCur + ':' + r.grid.first + ':' + D.more.length;
+  if (key === D.moreKey) return;
+  D.moreKey = key;
+  const g = r.grid;
+  const range = g.range();
+  let h = div('t s19 b c1', 32, 4, 600, 24, esc(r.title));
+  for (let k = range[0]; k < range[1]; k++) h += cardHtml(g.items[k], 32 + (k - range[0]) * r.size.stepX, MORE_CARDS_Y, r.size, r.size.poster ? 2 : 2);
+  if (n) {
+    const py = MORE_CARDS_Y + r.size.h + 6 + 33 + 12;
+    const nr = n.grid.range();
+    h += div('t s17 b c2', 32, py, 600, 22, esc(n.title));
+    for (let k = nr[0]; k < nr[1] && py + 28 < 540 - MORE_Y; k++) h += cardHtml(n.grid.items[k], 32 + (k - nr[0]) * n.size.stepX, py + 28, n.size, 0);
+  }
+  setPage(byId('d-more'), h);
+}
+
+function moreKey(k: Key, it: Item): boolean {
+  const r = D.more[D.moreCur];
+  if (k === 'back') {
+    setArea('tracks');
+    return true;
+  }
+  if (!r) {
+    if (k === 'up') setArea('tracks');
+    return true;
+  }
+  const g = r.grid;
+  if (k === 'left' || k === 'right') {
+    const first = g.first;
+    if (g.move(k === 'left' ? -1 : 1, 0) && g.first !== first) renderMore();
+    updateFocus();
+  } else if (k === 'up') {
+    if (D.moreCur > 0) {
+      D.moreCur--;
+      renderMore();
+      updateFocus();
+    } else setArea('tracks');
+  } else if (k === 'down') {
+    if (D.moreCur < D.more.length - 1) {
+      D.moreCur++;
+      renderMore();
+      updateFocus();
+    }
+  } else if (k === 'enter' || k === 'play') {
+    const c = g.current();
+    if (!c) return true;
+    if (r.kind === 'chapters') playItem(it.Id, ticksToSec(c.StartPositionTicks), it, D.sel || undefined);
+    else if (r.kind === 'cast') go('library', { view: { Id: c.Id, Name: c.Name, Type: 'Person' } });
+    else if (r.kind === 'extras') playItem(c.Id, 0, c);
+    else if (k === 'play' && c.Type !== 'Series') playItem(c.Id, startOf(c), c);
+    else go('details', { id: c.Id });
+  } else return false;
+  return true;
 }
 
 /** cached item older than FRESH_MS: shown at once, then replaced by a fresh copy (resume position) */
@@ -413,8 +720,8 @@ function moveH(dx: number): void {
   const before = g.index;
   const first = g.first;
   if (!g.move(dx, 0)) return;
-  if (a === 'buttons' || a === 'tracks') {
-    const p = a === 'buttons' ? 'db' : 'dt';
+  if (a === 'buttons' || a === 'tracks' || a === 'sbtns') {
+    const p = a === 'buttons' ? 'db' : a === 'tracks' ? 'dt' : 'ds';
     setBtnFocus(p, g as Grid<Btn>, before, false);
     setBtnFocus(p, g as Grid<Btn>, g.index, true);
   } else if (a === 'seasons') {
@@ -438,7 +745,7 @@ export const detailsScreen: Screen = {
     const id = p.id as string;
     if (restore && D.item && D.item.Id === id) {
       const it = D.item;
-      setHeaderTitle(it.Type === 'Episode' ? (it.SeriesName || '') + ' ' + episodeCode(it) : '');
+      setHeaderTitle(it.Type === 'Episode' ? ((it.SeriesName || '') + ' ' + episodeCode(it)).replace(/\s+$/, '') : '');
       wantBackdrop(backdropUrl(it, 960, 540), 0);
       if (it.Type === 'Series') {
         // back from the player: refresh episode positions / watched state
@@ -461,7 +768,7 @@ export const detailsScreen: Screen = {
         D.item = fresh;
         const area = D.area;
         buildButtons(fresh);
-        if (area === 'tracks' && D.tracks.total) D.area = 'tracks';
+        if ((area === 'tracks' && D.tracks.total) || area === 'more') D.area = area;
         renderButtons();
         renderProgress(fresh);
       }, () => {});
@@ -473,12 +780,14 @@ export const detailsScreen: Screen = {
   leave() {
     D.active = false;
     ringHide();
+    counterHide();
     clearTimeout(D.seasonTimer);
   },
   key(k: Key) {
     const it = D.item;
     if (!it) return false;
     const a = D.area;
+    if (a === 'more') return moreKey(k, it);
     if (k === 'left' || k === 'right') {
       moveH(k === 'left' ? -1 : 1);
       return true;
@@ -492,8 +801,14 @@ export const detailsScreen: Screen = {
           updateFocus();
         } else if (k === 'up') setArea('seasons');
       } else if (a === 'seasons' && k === 'down' && D.episodes.total) setArea('episodes');
+      else if (a === 'seasons' && k === 'up' && D.sbtns.total) setArea('sbtns');
+      else if (a === 'sbtns' && k === 'down') setArea('seasons');
       else if (a === 'buttons' && k === 'down' && D.tracks.total) setArea('tracks');
       else if (a === 'tracks' && k === 'up') setArea('buttons');
+      else if (a === 'tracks' && k === 'down') {
+        if (D.more.length) setArea('more');
+        else if (D.moreFor) toast(t('nothingHere'), 'info');
+      }
       return true;
     }
     if (k === 'ff' || k === 'rw') {
@@ -511,9 +826,13 @@ export const detailsScreen: Screen = {
         if (!b) return true;
         if (b.id === 'series') go('details', { id: it.SeriesId });
         else playItem(it.Id, b.id === 'resume' || (k === 'play' && b.id !== 'restart') ? startOf(it) : 0, it, D.sel || undefined);
-      } else if (a === 'tracks') {
-        const ms = it.MediaSources && it.MediaSources[0];
-        if (D.sel && ms) openTracks(ms, D.sel, false, onDetailsTrack);
+      } else if (a === 'tracks' || a === 'sbtns') {
+        const tb = (a === 'tracks' ? D.tracks : D.sbtns).current();
+        if (!tb) return true;
+        if (tb.id === 'audio' || tb.id === 'sub') {
+          const ms = it.MediaSources && it.MediaSources[0];
+          if (D.sel && ms) openTracks(ms, D.sel, false, onDetailsTrack);
+        } else if (k === 'enter') toggleUserData(tb);
       } else if (a === 'seasons') {
         clearTimeout(D.seasonTimer);
         if (D.shownSeason !== (D.seasons.current() || ({} as Item)).Id) showSeason();

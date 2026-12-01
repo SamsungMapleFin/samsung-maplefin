@@ -31,7 +31,6 @@ __route(/GET .*\/Items\?.*searchTerm=/, '{"Items":[],"TotalRecordCount":0}');
 __route(/GET .*\/Items\?/, '{"Items":[{"Id":"m1","Name":"Film","Type":"Movie","ImageTags":{"Primary":"p"}},{"Id":"m2","Name":"Film 2","Type":"Movie"}],"TotalRecordCount":2}');
 __route(/Sessions\/Playing/, '');
 __route(/\/JellyCast\/Info/, '{"Name":"JellyCast","Version":"0.1.2.0","Features":["trickplay-thumb"]}');
-__route(/ActiveEncodings/, '');
 
 var __crumbs = []; var Loader = { crumb: function (t) { __crumbs.push(t); } };
 /** run only the timers due within `limit` ms (the stub queue has no clock): short UI ticks without the 5 s idle cancel */
@@ -102,7 +101,7 @@ JellyCast.config.ivMinGapMs = __gap; JellyCast.config.ivKeyQuietMs = __quiet;
 function countHttp(re) { var n = 0; for (var i = 0; i < __http.length; i++) if (re.test(__http[i])) n++; return n; }
 check(__http.join('\n').indexOf('type=prefetch&msg=prefetch%20item%20Film%20(m1)') >= 0 && __http.join('\n').indexOf('msg=details%20from%20cache') >= 0 && countHttp(/GET .*\/Items\/m1\?/) === 1,
   'focus rest prefetched the item: details rendered from cache, one /Items/m1 request: ' + countHttp(/GET .*\/Items\/m1\?/));
-check(__html('d-btns').indexOf('Wzn\u00f3w odtwarzanie od 5:30') >= 0 && __html('d-btns').indexOf('btnf') >= 0, 'resume button shown + focused: ' + __html('d-btns').substring(0, 200));
+check(__html('d-btns').indexOf('Wzn\u00f3w 5:30') >= 0 && __html('d-btns').indexOf('btnf') >= 0, 'resume button shown + focused: ' + __html('d-btns').substring(0, 200));
 check(__html('d-hero').indexOf('Film') >= 0 && __html('d-hero').indexOf('Dramat') >= 0, 'details hero: title + genres');
 
 // enter on "Wznów od 5:30" -> player
@@ -143,10 +142,10 @@ key(29443);
 check(__vis('tm') === 'hidden', 'menu closed after choice');
 check(__http.join('\n').indexOf('SubtitleStreamIndex=4&SubtitleMethod=Encode') >= 0, 'image subtitles -> burn-in restart (SubtitleStreamIndex=4, Encode)');
 check(__html('p-subt').indexOf('Pierwsza') < 0, 'app subtitles cleared for burned-in track');
-// playback info panel (arrows only: OSD -> DOWN -> RIGHT "Informacje" -> OK)
+// playback info panel (arrows only: OSD -> DOWN -> RIGHT "Sceny" -> RIGHT "Informacje" -> OK)
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
-JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 5 });
-check(__els['pb1'].className === 'obf' && __els['pb0'].className === 'ob', 'OSD buttons use the solid backing (ob/obf), "Informacje" focused');
+JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: 29461 }); JellyCast.key({ keyCode: 5 }); JellyCast.key({ keyCode: 5 });
+check(__els['pb2'].className === 'obf' && __els['pb0'].className === 'ob' && __els['pb1'].className === 'ob', 'OSD buttons use the solid backing (ob/obf), "Informacje" focused');
 JellyCast.key({ keyCode: 29443 });
 check(__vis('pinfo') === 'visible' && __html('pi-k0') === 'Method' && __html('pi-v0').indexOf('Transcode') === 0 && __html('pi-v1').indexOf('segments') >= 0,
   'playback info panel: ' + __html('pi-v0') + ' / ' + __html('pi-v1'));
@@ -214,7 +213,7 @@ check(called('Stop') === 'Stop', 'player stopped');
 check(called('saver on') === 'saver on', 'screensaver back on');
 check(top() === 'details', 'back to details (screen=' + top() + ')');
 check(__http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0, 'stopped reported');
-check(__http.join('\n').indexOf('ActiveEncodings') >= 0, 'transcode killed');
+check(__http.join('\n').indexOf('ActiveEncodings') < 0, 'transcode ends with the stopped report (no DELETE /Videos/ActiveEncodings: Maple never sends a DELETE)');
 check(called('block') === 'block', 'RETURN blocked (widget stays open)');
 
 // back to home, open library
@@ -268,7 +267,8 @@ check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'head
 key(29443);
 check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin 0.5.27') >= 0, 'arrows only: "Ustawienia" opens info/settings');
 check(__html('info').indexOf('Transkodowanie: Tak') >= 0, 'settings: video transcoding on by default: ' + __html('info').substring(0, 0));
-key(29461); key(29443);
+check(__html('info').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
+key(29461); key(29461); key(29443);
 check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
 key(29443);
 check(__files['JellyCast/settings.json'].indexOf('"videoTranscode\\":true') >= 0, 'settings: and back on');
@@ -359,7 +359,7 @@ check(top() === 'player' && called('Play ') === '' && called('ResumePlay ') === 
   'warm-up pending: no Play() yet, status "Serwer przygotowuje strumień… (N s)": ' + __html('p-busyt'));
 JellyCast.key({ keyCode: 88 }); __drainTo(5000);
 __hj = __http.join('\n');
-check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('ActiveEncodings') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
+check(top() === 'details' && called('Play ') === '' && __hj.indexOf('ABORT http://jellyfin.test:8096/JellyCast/Hls/m1/hls1/main/54.ts') >= 0 && __hj.indexOf('Sessions/Playing/Stopped') >= 0 && __hj.indexOf('warmup%20cancelled') >= 0,
   'BACK during the warm-up: segment request aborted, transcode stopped, back to details, Play() never called');
 __routes.shift();
 __drain();
@@ -436,8 +436,112 @@ __S.settings.subMethod = 'burn'; __S.applyMethod();
 check(!__S.isText(__srt) && !__S.isText(__ass) && !__S.isText(__pgs) && __prof('burn', 'srt') === 'Encode' && __prof('burn', 'ass') === 'Encode', 'subtitles "burn": every track burned in; profile all Encode');
 __S.settings.subMethod = 'text'; __S.applyMethod();
 
+// Maple 5.1's XMLHttpRequest never sends DELETE / PUT (tv-stubs.js behaves the same): the app must not use them
+var __dp = [];
+for (var q2 = 0; q2 < __httpAll.length; q2++) if (/^(DELETE|PUT) /.test(__httpAll[q2])) __dp.push(__httpAll[q2]);
+check(__dp.length === 0, 'no DELETE / PUT request in the whole run (Maple cannot send them): ' + __dp.join(' ; ').substring(0, 200));
 var __full = [];
 for (var q = 0; q < __httpAll.length; q++) if (/GET .*\/JellyCast\/Hls\/.*\.m3u8/.test(__httpAll[q]) && __httpAll[q].indexOf('JcInfo=1') < 0) __full.push(__httpAll[q]);
 check(__full.length === 0, 'JS never fetched a full plugin playlist (only JcInfo=1 answers): ' + __full.join(' ; ').substring(0, 200));
+
+// ---- 0.5.28: next up, watched / favourite, details "more" page, library sort / filter / A-Z,
+//      media segments (skip intro, auto-skip commercials), scenes, watched + next episode ----
+function __routeFirst(re, body) { __routes.unshift([re, body]); }
+var UP = 29460, DOWN = 29461, LEFT = 4, RIGHT = 5, ENTER = 29443, RETURN = 88;
+JellyCast.cmd({ cmd: 'mode', text: 'segments' });
+__routeFirst(/GET .*\/Shows\/NextUp\?/, '{"Items":[{"Id":"e5","Name":"Nastepny","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","IndexNumber":5,"ParentIndexNumber":1,"ImageTags":{"Primary":"t"}}],"TotalRecordCount":1}');
+JellyCast.cmd({ cmd: 'navigate', text: 'home' });
+__drain();
+check(__http.join('\n').indexOf('/Shows/NextUp?userId=u1') >= 0 && __html('h-rows').indexOf('Do obejrzenia') >= 0, 'home: "Do obejrzenia" (Next Up) row after "continue watching": ' + __html('h-rows').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').substring(0, 80));
+check(__http.join('\n').indexOf('filters=IsFavorite') >= 0, 'home: favourites row requested');
+
+// details: watched / favourite toggles + the "more" page
+__routeFirst(/GET .*\/Items\/m5\?/, '{"Id":"m5","Name":"Film5","Type":"Movie","RunTimeTicks":72000000000,"ImageTags":{"Primary":"p"},"UserData":{"Played":false,"IsFavorite":false},' +
+  '"MediaSources":[{"Id":"m5","MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol"}]}],' +
+  '"People":[{"Id":"p1","Name":"Aktor Jeden","Role":"Bohater","Type":"Actor","PrimaryImageTag":"pt"},{"Id":"p2","Name":"Rezyser","Type":"Director"}],' +
+  '"Chapters":[{"StartPositionTicks":0,"Name":"Start","ImageTag":"c0"},{"StartPositionTicks":6000000000,"Name":"Srodek","ImageTag":"c1"}]}');
+__routeFirst(/POST .*\/UserPlayedItems\/m5\?userId=u1/, '{"Played":true,"PlaybackPositionTicks":0}');
+__routeFirst(/POST .*\/UserFavoriteItems\/m5\?userId=u1/, '{"IsFavorite":true}');
+__routeFirst(/GET .*\/Items\/m5\/Similar\?/, '{"Items":[{"Id":"m6","Name":"Podobny","Type":"Movie"}],"TotalRecordCount":1}');
+__routeFirst(/GET .*\/Items\/m5\/LocalTrailers\?/, '[]');
+__routeFirst(/GET .*\/Items\/m5\/SpecialFeatures\?/, '[{"Id":"x1","Name":"Making of","Type":"Video"}]');
+JellyCast.cmd({ cmd: 'navigate', text: 'details:m5' });
+__drain();
+check(__html('d-trks').indexOf('i-circle-l') >= 0 && __html('d-trks').indexOf('i-heart0-l') >= 0, 'details: watched (circle) + favourite (outline heart) buttons');
+key(DOWN); key(ENTER);
+check(__http.join('\n').indexOf('POST http://jellyfin.test:8096/UserPlayedItems/m5?userId=u1') >= 0 && __html('d-trks').indexOf('i-check-d') >= 0, 'details: OK on "watched" marks it played (check icon, still focused)');
+key(RIGHT); key(ENTER);
+check(__http.join('\n').indexOf('POST http://jellyfin.test:8096/UserFavoriteItems/m5?userId=u1') >= 0 && __html('d-trks').indexOf('i-heart-d') >= 0, 'details: OK on "favourite" adds it (filled heart)');
+check(__html('d-hint').indexOf('Sceny') >= 0 && __html('d-hint').indexOf('Obsada') >= 0, 'details: hint lists the extra rows: ' + __html('d-hint').substring(0, 80));
+key(DOWN);
+check(desc().indexOf('area=more') >= 0 && __els['d-more'].style.display === 'block' && __els['d-btns'].style.display === 'none' && __html('d-more').indexOf('Sceny') >= 0, 'details: DOWN -> "more" page with the scenes row (buttons hidden)');
+__drain();
+check(srcs().indexOf('/Items/m5/Images/Chapter/1?fillWidth=208&fillHeight=117') >= 0, 'scenes row: chapter thumbnails (queued, 208x117)');
+key(DOWN);
+check(__html('d-more').indexOf('Aktor Jeden') >= 0 && __html('d-more').indexOf('Bohater') >= 0, 'details: cast row (name + role)');
+key(ENTER);
+check(top() === 'library' && __http.join('\n').indexOf('personIds=p1') >= 0, 'cast card -> filmography (library with personIds)');
+key(RETURN);
+check(top() === 'details' && desc().indexOf('area=more') >= 0, 'RETURN -> back on the details "more" page');
+key(UP); key(UP);
+check(desc().indexOf('area=tracks') >= 0 && __els['d-more'].style.display === 'none', 'UP from the first row -> buttons page again');
+
+// library: sort / filter / A-Z (arrows only)
+JellyCast.cmd({ cmd: 'navigate', text: 'library:v1' });
+__drain();
+key(UP); key(RIGHT); key(ENTER);
+check(__vis('pick') === 'visible', 'library: UP -> bar, RIGHT -> "Sortuj" opens the picker');
+__http = [];
+key(DOWN); key(ENTER);
+check(__http.join('\n').indexOf('sortBy=DateCreated%2CSortName&sortOrder=Descending') >= 0, 'library: sort by date added (newest first)');
+key(RIGHT); key(ENTER); key(DOWN); key(ENTER);
+check(__http.join('\n').indexOf('filters=IsUnplayed') >= 0, 'library: filter unplayed');
+__http = [];
+key(RIGHT); key(ENTER); key(DOWN); key(DOWN); key(ENTER);
+check(__http.join('\n').indexOf('nameLessThan=B') >= 0 && __http.join('\n').indexOf('sortBy=SortName&sortOrder=Ascending') >= 0, 'library: A-Z "B" -> name sort + NameLessThan count');
+
+// player: skip intro (ask), scenes, commercial (auto skip), outro -> watched + next episode
+var __e5 = '{"Id":"e5","Name":"Odcinek 5","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","SeasonId":"se1","IndexNumber":5,"ParentIndexNumber":1,"RunTimeTicks":6000000000,' +
+  '"Chapters":[{"StartPositionTicks":0,"Name":"Poczatek"},{"StartPositionTicks":2000000000,"Name":"Akcja"}]}';
+__routeFirst(/GET .*\/Items\/e5\?/, __e5);
+__routeFirst(/GET .*\/Items\/e6\?/, '{"Id":"e6","Name":"Odcinek 6","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","IndexNumber":6,"ParentIndexNumber":1,"RunTimeTicks":6000000000}');
+__routeFirst(/POST .*\/Items\/e5\/PlaybackInfo/, '{"PlaySessionId":"ps5","MediaSources":[{"Id":"e5","Container":"mkv","SupportsDirectPlay":false,"SupportsTranscoding":true,"TranscodingUrl":"/videos/e5/main.m3u8?MediaSourceId=e5&PlaySessionId=ps5&ApiKey=tok123",' +
+  '"MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol"}]}]}');
+__routeFirst(/GET .*\/videos\/e5\/main\.m3u8\?/, __pl);
+__routeFirst(/GET .*\/MediaSegments\/e5/, '{"Items":[{"Type":"Intro","StartTicks":600000000,"EndTicks":1200000000},{"Type":"Commercial","StartTicks":3000000000,"EndTicks":3300000000},{"Type":"Outro","StartTicks":5600000000,"EndTicks":6000000000}]}');
+__routeFirst(/GET .*\/Shows\/s1\/Episodes\?.*startItemId=e5/, '{"Items":[{"Id":"e5","Name":"Odcinek 5","Type":"Episode"},{"Id":"e6","Name":"Odcinek 6","Type":"Episode","IndexNumber":6,"ParentIndexNumber":1}],"TotalRecordCount":2}');
+JellyCast.cmd({ cmd: 'navigate', text: 'details:e5' });
+__drain();
+JellyCast.cmd({ cmd: 'playitem', text: 'e5' });
+__drain();
+check(top() === 'player' && __http.join('\n').indexOf('/MediaSegments/e5') >= 0 && __http.join('\n').indexOf('startItemId=e5') >= 0, 'player: media segments + next episode loaded');
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(65000);
+check(__vis('p-skip') === 'visible' && __html('p-skip').indexOf('Pomi') >= 0, 'intro (ask to skip): "Pomin ..." prompt at 1:05: ' + __html('p-skip'));
+__calls = [];
+JellyCast.key({ keyCode: ENTER }); __drain();
+check(__vis('p-skip') === 'hidden' && __calls.join(',').indexOf('main/2.ts') >= 0, 'OK on the prompt skips to the intro end (2:00 = segment 2): ' + __calls.join(',').substring(0, 120));
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(2000);
+// scenes: OSD -> DOWN -> RIGHT "Sceny" -> OK -> second chapter (3:20)
+JellyCast.key({ keyCode: 31 }); JellyCast.key({ keyCode: DOWN }); JellyCast.key({ keyCode: RIGHT }); JellyCast.key({ keyCode: ENTER });
+check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('Akcja') >= 0, 'OSD "Sceny" opens the chapter list');
+__calls = [];
+JellyCast.key({ keyCode: DOWN }); JellyCast.key({ keyCode: ENTER }); __drain();
+check(__calls.join(',').indexOf('main/3.ts') >= 0, 'chapter "Akcja" -> seek to 3:20 (segment 3): ' + __calls.join(',').substring(0, 120));
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(201000);
+__calls = [];
+JCPlayer.OnCurrentPlayTime(305000); __drain();
+check(__calls.join(',').indexOf('main/5.ts') >= 0 && __vis('p-skip') === 'hidden', 'commercial 5:00-5:30 skipped by itself (segment 5): ' + __calls.join(',').substring(0, 120));
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(331000);
+__drain(); // time passes: the OSD hides (focus back on the progress bar)
+JCPlayer.OnCurrentPlayTime(580000);
+check(__vis('p-skip') === 'visible', 'outro: prompt shown');
+JellyCast.key({ keyCode: RETURN });
+check(__vis('p-skip') === 'hidden' && top() === 'player', 'RETURN only dismisses the prompt (still playing)');
+__http = [];
+JellyCast.key({ keyCode: RETURN }); __drain();
+check(top() === 'details' && desc().indexOf('e6') >= 0, 'stop in the end credits -> next episode details (Play focused): ' + desc());
+check(__http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0, 'stop reported (full position -> the server marks it watched)');
+key(RETURN);
+check(top() === 'details' && desc().indexOf('e5') >= 0, 'RETURN from the next episode -> where the player came from');
 
 if (__fail) print('FAILED ' + __fail); else print('OK');

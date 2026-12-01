@@ -105,6 +105,16 @@ export const LANG_NAMES: { [k: string]: string } = {
   sk: 'Slovenčina', ru: 'Русский', uk: 'Українська', pt: 'Português',
   'pt-br': 'Português (Brasil)', sv: 'Svenska', da: 'Dansk', nb: 'Norsk', fi: 'Suomi', hu: 'Magyar', ro: 'Română', tr: 'Türkçe',
   el: 'Ελληνικά', ja: 'Japanese', ko: 'Korean', 'zh-cn': 'Chinese',
+  af: 'Afrikaans', ar: 'Arabic', as: 'Assamese', 'be-by': 'Беларуская', 'bg-bg': 'Български', bn: 'Bengali', 'bn-bd': 'Bengali (Bangladesh)',
+  ca: 'Català', ch: 'Chamoru', cy: 'Cymraeg', 'en-gb': 'English (UK)', eo: 'Esperanto', 'es-419': 'Español (Latinoamérica)',
+  'es-ar': 'Español (Argentina)', 'es-do': 'Español (Rep. Dominicana)', 'es-mx': 'Español (México)', et: 'Eesti', eu: 'Euskara',
+  fa: 'Persian', fil: 'Filipino', fo: 'Føroyskt', 'fr-ca': 'Français (Canada)', ga: 'Gaeilge', gl: 'Galego', gsw: 'Schwiizertüütsch',
+  gu: 'Gujarati', he: 'Hebrew', 'hi-in': 'Hindi', hr: 'Hrvatski', hy: 'Armenian', id: 'Bahasa Indonesia', 'is-is': 'Íslenska',
+  jbo: 'Lojban', ka: 'Georgian', kab: 'Taqbaylit', kk: 'Kazakh', kn: 'Kannada', kw: 'Kernewek', ky: 'Кыргызча', 'lt-lt': 'Lietuvių',
+  lv: 'Latviešu', mg: 'Malagasy', mk: 'Македонски', ml: 'Malayalam', mn: 'Монгол', mr: 'Marathi', ms: 'Bahasa Melayu', mt: 'Malti',
+  my: 'Burmese', ne: 'Nepali', nn: 'Norsk nynorsk', pa: 'Punjabi', pr: 'Pirate', 'pt-pt': 'Português (Portugal)', si: 'Sinhala',
+  'sl-si': 'Slovenščina', so: 'Soomaali', sq: 'Shqip', sr: 'Српски', ta: 'Tamil', te: 'Telugu', th: 'Thai', ug: 'Uyghur', 'ur-pk': 'Urdu',
+  uz: "O'zbekcha", vi: 'Vietnamese', 'zh-hk': 'Chinese (Hong Kong)', 'zh-tw': 'Chinese (Taiwan)', zu: 'isiZulu',
 };
 
 export function langName(code: string): string {

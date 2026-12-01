@@ -24,7 +24,20 @@ export interface Settings {
   lang: string;
   /** what 'auto' resolved to at this start (runtime) */
   langAuto: string;
+  /** media segments (intro, commercial ...): what the player does per segment type */
+  segmentActions: { [type: string]: SegmentAction };
+  /** quality limit for streaming (Mb/s); 0 = build default (config.maxStreamingBitrate) */
+  maxBitrateMbps: number;
 }
+
+/** quality choices (Mb/s); 0 = default */
+export const BITRATES = [0, 15, 10, 8, 6, 4, 3, 2];
+
+/** jellyfin-web's MediaSegmentAction values */
+export type SegmentAction = 'None' | 'AskToSkip' | 'Skip';
+export const SEGMENT_ACTIONS: SegmentAction[] = ['None', 'AskToSkip', 'Skip'];
+/** skippable segment types (the server's 'Unknown' is never acted on), settings order */
+export const SEGMENT_TYPES = ['Intro', 'Recap', 'Commercial', 'Preview', 'Outro'];
 
 export type SubMethod = 'text' | 'burn' | 'auto';
 export const SUB_METHODS: SubMethod[] = ['text', 'auto', 'burn'];
@@ -45,6 +58,9 @@ export const settings: Settings = {
   langAuto: 'en',
   servers: [],
   pluginHint: false,
+  // like Jellyfin for Android TV: commercials skipped, everything else asks
+  maxBitrateMbps: 0,
+  segmentActions: { Intro: 'AskToSkip', Recap: 'AskToSkip', Commercial: 'Skip', Preview: 'AskToSkip', Outro: 'AskToSkip' },
 };
 
 const S = { storage: null as Storage | null };
@@ -69,6 +85,14 @@ export function loadSettings(storage: Storage): void {
   if (o.pluginHint === true) settings.pluginHint = true;
   if (o.servers && typeof (o.servers as string[]).length === 'number') settings.servers = (o.servers as string[]).slice(0, 8);
   if (typeof o.subMethod === 'string' && SUB_METHODS.indexOf(o.subMethod as SubMethod) >= 0) settings.subMethod = o.subMethod as SubMethod;
+  if (typeof o.maxBitrateMbps === 'number' && BITRATES.indexOf(o.maxBitrateMbps) >= 0) settings.maxBitrateMbps = o.maxBitrateMbps;
+  const sa = o.segmentActions as { [k: string]: unknown } | undefined;
+  if (sa && typeof sa === 'object') {
+    for (let i = 0; i < SEGMENT_TYPES.length; i++) {
+      const v = sa[SEGMENT_TYPES[i]];
+      if (typeof v === 'string' && SEGMENT_ACTIONS.indexOf(v as SegmentAction) >= 0) settings.segmentActions[SEGMENT_TYPES[i]] = v as SegmentAction;
+    }
+  }
   if (typeof o.streamMode === 'string' && STREAM_PREFS.indexOf(o.streamMode as StreamPref) >= 0) {
     settings.streamMode = o.streamMode as StreamPref;
   }

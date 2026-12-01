@@ -12,6 +12,7 @@ import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
 import { asset, byId, disp, div, esc, setClass, setHtml, setText } from './dom';
 import { cancelEdit, editText } from './textinput';
+import { type PickItem, openPicker } from './picker';
 
 interface Btn {
   id: string;
@@ -44,6 +45,8 @@ const L = {
   /** qc: button index; pw: 0 user field, 1 password field, 2 login button, 3 back button */
   focus: 0,
   qcButtons: [] as Btn[],
+  /** /Users/Public: OK on the user field picks one of them ("Other" types a name) */
+  users: [] as { Id: string; Name: string; HasPassword?: boolean }[],
 };
 
 function ensureRoot(): void {
@@ -163,6 +166,33 @@ function leavePw(): void {
   L.focus = 0;
   renderQcButtons();
   setStatus(L.code ? t('qcAuthorizeCode', L.code) : '');
+}
+
+/** user field: a list of the server's public users, or the keyboard when there are none */
+function pickUser(): void {
+  if (!L.users.length) {
+    editField(0);
+    return;
+  }
+  const items: PickItem[] = [];
+  for (let i = 0; i < L.users.length; i++) items.push({ label: L.users[i].Name, value: L.users[i].Name });
+  items.push({ label: t('other') + '\u2026', value: '\u0000' });
+  openPicker(t('username'), items, L.user, function (v: string) {
+    if (v === '\u0000') {
+      editField(0);
+      return;
+    }
+    L.user = v;
+    renderPwValues();
+    let pw = true;
+    for (let j = 0; j < L.users.length; j++) if (L.users[j].Name === v && L.users[j].HasPassword === false) pw = false;
+    if (!pw) {
+      // no password on this account: sign in at once
+      L.pw = '';
+      pwFocus(2);
+      submitPw();
+    } else pwFocus(1);
+  });
 }
 
 function editField(i: number): void {
@@ -293,7 +323,8 @@ function pwKey(k: Key): boolean {
   } else if (k === 'right') {
     if (f === 2) pwFocus(3);
   } else if (k === 'enter') {
-    if (f < 2) editField(f);
+    if (f === 0) pickUser();
+    else if (f === 1) editField(f);
     else if (f === 2) submitPw();
     else leavePw();
   } else if (k === 'green') submitPw();
@@ -320,6 +351,14 @@ export const loginScreen: Screen = {
       (info) => {
         L.serverName = info.ServerName + ' ' + info.Version;
         if (L.active) setText(byId('lg-server'), settings.server + '  •  ' + L.serverName);
+      },
+      () => {},
+    );
+    L.users = [];
+    api.publicUsers().then(
+      (u) => {
+        L.users = u || [];
+        log('login', L.users.length + ' public users');
       },
       () => {},
     );

@@ -22,7 +22,7 @@ import { playItem } from './player';
 
 interface Row {
   title: string;
-  kind: 'resume' | 'views' | 'latest';
+  kind: 'resume' | 'nextup' | 'views' | 'fav' | 'latest';
   grid: Grid<Item>;
   /** bumped when the row's items change (rebuild the strip) */
   builtGen: number;
@@ -59,13 +59,17 @@ const H = {
 
 const SEARCH_TILE: Item = { Id: 'search', Name: '', Type: 'Search' };
 
+function posterRow(kind: Row['kind']): boolean {
+  return kind === 'latest' || kind === 'fav';
+}
+
 function rowSize(r: Row): CardSize {
-  return r.kind === 'latest' ? SMALL : THUMB;
+  return posterRow(r.kind) ? SMALL : THUMB;
 }
 
 function makeRow(title: string, kind: Row['kind'], items: Item[]): Row {
-  const s = kind === 'latest' ? SMALL : THUMB;
-  const g = new Grid<Item>({ cols: kind === 'latest' ? 7 : 4, rows: 1, cellW: s.stepX, cellH: s.stepY });
+  const s = posterRow(kind) ? SMALL : THUMB;
+  const g = new Grid<Item>({ cols: posterRow(kind) ? 7 : 4, rows: 1, cellW: s.stepX, cellH: s.stepY });
   g.setItems(items);
   g.active = true;
   return { title: title, kind: kind, grid: g, builtGen: 0, titleW: Math.ceil(textWidth(title, 19, true)), uid: ++H.uid };
@@ -192,6 +196,17 @@ function load(): void {
       if (gen !== H.gen) return null;
       if (res && res.Items && res.Items.length) rows.push(makeRow(t('continueWatching'), 'resume', res.Items));
       showRows();
+      return api.nextUp(16).then(
+        (nu) => {
+          if (gen !== H.gen) return;
+          if (nu && nu.Items && nu.Items.length) rows.push(makeRow(t('nextUp'), 'nextup', nu.Items));
+          showRows();
+        },
+        () => {},
+      );
+    })
+    .then(() => {
+      if (gen !== H.gen) return null;
       return api.views();
     })
     .then((views) => {
@@ -200,12 +215,19 @@ function load(): void {
       const media: Item[] = [];
       for (let i = 0; i < vs.length; i++) {
         const ct = vs[i].CollectionType;
-        if (!ct || ct === 'movies' || ct === 'tvshows' || ct === 'homevideos' || ct === 'mixed') media.push(vs[i]);
+        if (!ct || ct === 'movies' || ct === 'tvshows' || ct === 'homevideos' || ct === 'mixed' || ct === 'boxsets' || ct === 'playlists') media.push(vs[i]);
       }
       SEARCH_TILE.Name = t('search');
       rows.push(makeRow(t('myMedia'), 'views', media.concat([SEARCH_TILE])));
       showRows();
-      let p: Promise<unknown> = Promise.resolve();
+      let p: Promise<unknown> = api.favorites(24).then(
+        (fv) => {
+          if (gen !== H.gen || !fv || !fv.Items || !fv.Items.length) return;
+          rows.push(makeRow(t('favorites'), 'fav', fv.Items));
+          if (H.active && rows.length - 2 === H.cur) buildStrip();
+        },
+        () => {},
+      );
       for (let j = 0; j < media.length; j++) p = p.then(loadLatest(rows, media[j], gen));
       return p;
     })
@@ -240,30 +262,50 @@ function loadLatest(rows: Row[], view: Item, gen: number): () => Promise<void> {
   };
 }
 
-/** after playback: new positions in "continue watching" without losing focus elsewhere */
-function refreshResume(): void {
+function rowIndex(kind: Row['kind']): number {
+  for (let i = 0; i < H.rows.length; i++) if (H.rows[i].kind === kind) return i;
+  return -1;
+}
+
+/**
+ * after playback / details: new items in a row without losing focus elsewhere. A missing row is
+ * inserted at `at` (resume first, next up after it, favourites after "my media"); an emptied row
+ * is removed. The focused row index follows inserts / removals above it.
+ */
+function refreshRow(kind: Row['kind'], title: string, fetch: () => Promise<{ Items?: Item[] }>, at: () => number): void {
   const gen = H.gen;
-  api.resume(16).then(
+  fetch().then(
     (res) => {
       if (gen !== H.gen) return;
       const items = (res && res.Items) || [];
-      const first = H.rows[0];
-      if (first && first.kind === 'resume') {
+      const i = rowIndex(kind);
+      if (i >= 0) {
         if (items.length) {
-          first.grid.setItems(items);
-          first.builtGen++; // positions / progress changed: rebuild the strip
+          const g = H.rows[i].grid;
+          const idx = g.index;
+          g.setItems(items);
+          g.focusIndex(Math.min(idx, items.length - 1));
+          H.rows[i].builtGen++; // positions / progress changed: rebuild the strip
         } else {
-          H.rows.splice(0, 1);
-          if (H.cur > 0) H.cur--;
+          H.rows.splice(i, 1);
+          if (H.cur > i || (H.cur === i && H.cur > 0 && H.cur >= H.rows.length)) H.cur--;
         }
       } else if (items.length) {
-        H.rows.unshift(makeRow(t('continueWatching'), 'resume', items));
-        if (H.cur > 0 || H.stripKey) H.cur++;
+        const pos = Math.max(0, Math.min(at(), H.rows.length));
+        H.rows.splice(pos, 0, makeRow(title, kind, items));
+        if (H.cur >= pos && (H.cur > 0 || H.stripKey)) H.cur++;
       }
+      H.stripKey = '';
       if (H.active) showRows();
     },
     () => {},
   );
+}
+
+function refreshDynamicRows(): void {
+  refreshRow('resume', t('continueWatching'), () => api.resume(16), () => 0);
+  refreshRow('nextup', t('nextUp'), () => api.nextUp(16), () => (rowIndex('resume') >= 0 ? 1 : 0));
+  refreshRow('fav', t('favorites'), () => api.favorites(24), () => rowIndex('views') + 1);
 }
 
 function open(it: Item, play: boolean): void {
@@ -271,7 +313,7 @@ function open(it: Item, play: boolean): void {
     go('search');
     return;
   }
-  if (it.Type === 'CollectionFolder' || it.Type === 'UserView') {
+  if (it.Type === 'CollectionFolder' || it.Type === 'UserView' || it.Type === 'BoxSet' || it.Type === 'Playlist') {
     go('library', { view: it });
     return;
   }
@@ -368,7 +410,7 @@ export const homeScreen: Screen = {
     if (restore && H.loaded) {
       if (H.hero) wantBackdrop(backdropUrl(H.hero, 960, 540), 300);
       showRows();
-      refreshResume();
+      refreshDynamicRows();
       return;
     }
     hideBackdrop();
@@ -386,7 +428,8 @@ export const homeScreen: Screen = {
     const handled = homeKey(k);
     if (H.active) {
       updateFocusUI();
-      if (H.rows.length && H.area === 'rows') armHero();
+      // also on the way to the header bar: the hero then shows the item of the row under it
+      if (H.rows.length) armHero();
       const r = H.rows[H.cur];
       prefetchSoon(H.area === 'rows' && r ? r.grid.current() : null);
     }

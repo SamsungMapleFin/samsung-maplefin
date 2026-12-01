@@ -12,6 +12,21 @@ export interface UserData {
   PlayedPercentage?: number;
   Played?: boolean;
   UnplayedItemCount?: number;
+  IsFavorite?: boolean;
+}
+
+export interface Person {
+  Id: string;
+  Name: string;
+  Role?: string;
+  Type?: string;
+  PrimaryImageTag?: string;
+}
+
+export interface Chapter {
+  StartPositionTicks: number;
+  Name?: string;
+  ImageTag?: string;
 }
 
 export interface Item {
@@ -44,6 +59,14 @@ export interface Item {
   UserData?: UserData;
   MediaType?: string;
   MediaSources?: MediaSource[];
+  /** Fields=People / Chapters (details, player) */
+  People?: Person[];
+  Chapters?: Chapter[];
+  LocalTrailerCount?: number;
+  SpecialFeatureCount?: number;
+  /** cast cards: the person's role; chapter cards: start (ticks) */
+  Role?: string;
+  StartPositionTicks?: number;
   /** Fields=Trickplay: { mediaSourceId: { width: info } } */
   Trickplay?: { [msId: string]: { [width: string]: TrickplayInfo } };
 }
@@ -265,23 +288,74 @@ export const api = {
   latest(parentId: string, limit: number): Promise<Item[]> {
     return call('GET', '/Items/Latest' + qs({ userId: settings.userId, parentId: parentId, limit: limit, fields: ITEM_FIELDS }));
   },
-  items(parentId: string, types: string, startIndex: number, limit: number): Promise<ItemsResult> {
+  /** a library page; o: sort / filter / person (filmography) / name < letter (letter jump, limit 0) */
+  items(parentId: string, types: string, startIndex: number, limit: number, o?: ItemsQuery): Promise<ItemsResult> {
+    const q = o || {};
     return call(
       'GET',
       '/Items' +
         qs({
           userId: settings.userId,
           parentId: parentId,
-          sortBy: 'SortName',
-          sortOrder: 'Ascending',
-          recursive: true,
+          sortBy: q.sortBy === undefined ? 'SortName' : q.sortBy,
+          sortOrder: q.sortBy === '' ? '' : q.sortOrder || 'Ascending',
+          recursive: q.recursive === false ? false : true,
           includeItemTypes: types,
+          filters: q.filters,
+          personIds: q.personIds,
+          nameLessThan: q.nameLessThan,
           startIndex: startIndex,
           limit: limit,
           fields: 'PrimaryImageAspectRatio,ProductionYear,SortName',
           enableTotalRecordCount: true,
         }),
     );
+  },
+  /** next unwatched episode of every series in progress */
+  nextUp(limit: number): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/Shows/NextUp' + qs({ userId: settings.userId, limit: limit, fields: ITEM_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb', disableFirstEpisode: true }),
+    );
+  },
+  favorites(limit: number): Promise<ItemsResult> {
+    return call(
+      'GET',
+      '/Items' +
+        qs({
+          userId: settings.userId,
+          filters: 'IsFavorite',
+          recursive: true,
+          includeItemTypes: 'Movie,Series,Episode,BoxSet',
+          sortBy: 'SortName',
+          limit: limit,
+          fields: ITEM_FIELDS,
+        }),
+    );
+  },
+  // Maple 5.1's XMLHttpRequest never sends DELETE or PUT (it stays at readyState 1/2; found in the TV
+  // render tests, tvemu/): undoing goes through POST /UserItems/{id}/UserData (Jellyfin 10.9+) instead
+  // of DELETE /UserPlayedItems/{id} / DELETE /UserFavoriteItems/{id}
+  setPlayed(id: string, played: boolean): Promise<UserData> {
+    if (played) return call('POST', '/UserPlayedItems/' + id + qs({ userId: settings.userId }));
+    return call('POST', '/UserItems/' + id + '/UserData' + qs({ userId: settings.userId }), { Played: false });
+  },
+  setFavorite(id: string, fav: boolean): Promise<UserData> {
+    if (fav) return call('POST', '/UserFavoriteItems/' + id + qs({ userId: settings.userId }));
+    return call('POST', '/UserItems/' + id + '/UserData' + qs({ userId: settings.userId }), { IsFavorite: false });
+  },
+  similar(id: string, limit: number): Promise<ItemsResult> {
+    return call('GET', '/Items/' + id + '/Similar' + qs({ userId: settings.userId, limit: limit, fields: 'PrimaryImageAspectRatio,ProductionYear' }));
+  },
+  localTrailers(id: string): Promise<Item[]> {
+    return call('GET', '/Items/' + id + '/LocalTrailers' + qs({ userId: settings.userId }));
+  },
+  specialFeatures(id: string): Promise<Item[]> {
+    return call('GET', '/Items/' + id + '/SpecialFeatures' + qs({ userId: settings.userId }));
+  },
+  /** users shown on the login screen (not hidden by the admin) */
+  publicUsers(): Promise<{ Id: string; Name: string; HasPassword?: boolean }[]> {
+    return call('GET', '/Users/Public');
   },
   /** this device's server sessions (transcoding info) */
   sessions(deviceId: string): Promise<SessionInfo[]> {
@@ -303,8 +377,18 @@ export const api = {
         }),
     );
   },
+  /** the episode after episodeId in the series (across seasons), null at the end */
+  nextEpisode(seriesId: string, episodeId: string): Promise<Item | null> {
+    return call<ItemsResult>(
+      'GET',
+      '/Shows/' + seriesId + '/Episodes' + qs({ userId: settings.userId, startItemId: episodeId, limit: 2, fields: 'Overview' }),
+    ).then((r) => {
+      const items = (r && r.Items) || [];
+      return items.length > 1 && items[0].Id === episodeId ? items[1] : null;
+    });
+  },
   item(id: string): Promise<Item> {
-    return call('GET', '/Items/' + id + qs({ userId: settings.userId, fields: 'MediaSources,Overview,Genres,Trickplay' }));
+    return call('GET', '/Items/' + id + qs({ userId: settings.userId, fields: 'MediaSources,Overview,Genres,Trickplay,People,Chapters' }));
   },
   seasons(seriesId: string): Promise<ItemsResult> {
     return call('GET', '/Shows/' + seriesId + '/Seasons' + qs({ userId: settings.userId }));
@@ -327,7 +411,7 @@ export const api = {
       DeviceProfile: deviceProfile,
       UserId: settings.userId,
       StartTimeTicks: startTicks,
-      MaxStreamingBitrate: config.maxStreamingBitrate,
+      MaxStreamingBitrate: maxBitrate(),
       AutoOpenLiveStream: true,
       AudioStreamIndex: o.audio,
       SubtitleStreamIndex: o.sub,
@@ -348,10 +432,36 @@ export const api = {
   reportStopped(r: PlayReport): Promise<void> {
     return fire('POST', '/Sessions/Playing/Stopped', r);
   },
-  stopEncoding(playSessionId: string): Promise<void> {
-    return fire('DELETE', '/Videos/ActiveEncodings' + qs({ DeviceId: settings.deviceId, PlaySessionId: playSessionId }));
+  /** intro / outro / recap / preview / commercial ranges (server 10.10+; older servers: 404) */
+  mediaSegments(itemId: string): Promise<{ Items?: MediaSegmentDto[] }> {
+    return call('GET', '/MediaSegments/' + itemId);
   },
+
 };
+
+export interface ItemsQuery {
+  /** '' = server order (playlists) */
+  sortBy?: string;
+  sortOrder?: string;
+  filters?: string;
+  personIds?: string;
+  nameLessThan?: string;
+  recursive?: boolean;
+}
+
+/** the user's quality limit (settings, Mb/s; 0 = the build default) */
+export function maxBitrate(): number {
+  return settings.maxBitrateMbps > 0 ? settings.maxBitrateMbps * 1000000 : config.maxStreamingBitrate;
+}
+
+export interface MediaSegmentDto {
+  Id?: string;
+  ItemId?: string;
+  /** Unknown | Commercial | Preview | Recap | Outro | Intro */
+  Type: string;
+  StartTicks: number;
+  EndTicks: number;
+}
 
 export interface PlayReport {
   ItemId: string;
@@ -383,6 +493,8 @@ export function posterUrl(it: Item, w: number, h: number): string {
 /** best landscape (16:9) image for a card */
 export function thumbUrl(it: Item, w: number, h: number): string {
   const t = it.ImageTags || {};
+  // chapter cards: Id = the video, IndexNumber = the chapter, ImageTags.Chapter = its tag
+  if (it.Type === 'Chapter') return t.Chapter ? imageUrl(it.Id, 'Chapter', w, h, t.Chapter, it.IndexNumber) : '';
   if (it.Type === 'Episode' && t.Primary) return imageUrl(it.Id, 'Primary', w, h, t.Primary);
   if (t.Thumb) return imageUrl(it.Id, 'Thumb', w, h, t.Thumb);
   if (it.BackdropImageTags && it.BackdropImageTags.length) return imageUrl(it.Id, 'Backdrop', w, h, it.BackdropImageTags[0], 0);

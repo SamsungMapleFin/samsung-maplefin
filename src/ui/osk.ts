@@ -16,7 +16,7 @@ const ACC_LABEL = '\u0105\u0119'; // accent layout toggle (shows two accented le
 function specialLabel(id: string): string {
   return id === 'Aa' ? 'Aa' : id === 'acc' ? ACC_LABEL : t(id);
 }
-const PY = 236;
+const PY = 220; // the special keys row ends 18 px above the screen edge (overscan)
 const KX = 160;
 const KY = 86; // keys top inside the panel (special row ends at 302 < 304)
 

@@ -6,20 +6,21 @@ import { IMG, config, STREAM_PREFS } from '../config';
 import { log, recentLines } from '../debug';
 import { activeMode, streamEnv } from '../jellyfin/stream';
 import type { Key } from '../platform/types';
-import { SUB_METHODS, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
+import { BITRATES, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
 import { asset, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 import { GLYPHS, LANGS, langName, loadLang, t, uiLang } from '../i18n';
 import { type PickItem, openPicker } from './picker';
 import { logout } from './home';
+import { segmentActionName, segmentTypeName } from '../jellyfin/mediasegments';
 
 const PX = 160;
-const PY = 30;
-const SET_Y = 184;
-const PANEL_H = 480;
+const PY = 5;
+const SET_Y = 162;
+const PANEL_H = 530;
 
 const I = { open: false, made: false, root: null as HTMLElement | null, idx: 0, logoutArmed: 0, uiGen: -1 };
 
-const ITEMS = ['lang', 'transcode', 'subs', 'iv', 'mode', 'server', 'logs', 'logout'];
+const ITEMS = ['lang', 'quality', 'transcode', 'subs', 'segments', 'iv', 'mode', 'server', 'logs', 'logout'];
 
 export function infoOpen(): boolean {
   return I.open;
@@ -41,6 +42,8 @@ function label(id: string): string {
   if (id === 'lang') return langText();
   if (id === 'mode') return modeText();
   if (id === 'subs') return t('burnSubtitles') + ': ' + (settings.subMethod === 'text' ? t('no') : settings.subMethod === 'auto' ? t('auto') : t('yes'));
+  if (id === 'segments') return t('segActions');
+  if (id === 'quality') return t('quality') + ': ' + bitrateText(settings.maxBitrateMbps);
   if (id === 'transcode') return t('transcoding') + ': ' + yesNo(settings.videoTranscode);
   if (id === 'iv') return t('backdrops') + ': ' + yesNo(config.useImageViewer);
   if (id === 'server') return t('changeServer');
@@ -83,7 +86,6 @@ function render(): void {
   const rows: [string, string][] = [
     [t('server'), settings.server],
     [t('user'), settings.userName || '-'],
-    ['Device ID', settings.deviceId],
     [t('plugins') + ': SamsungMapleFin', plugin + (streamEnv.plugin ? ' (' + streamEnv.pluginBase + ')' : '')],
     [t('version'), config.clientName + ' ' + config.version + shellSource()],
   ];
@@ -138,7 +140,12 @@ function pickLanguage(): void {
     // scripts the TV font cannot draw: listed, but they fall back to English
     named.push({ label: langName(LANGS[i]) + (g !== undefined && g < 90 ? '  (English)' : ''), value: LANGS[i] });
   }
-  named.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+  // case-insensitive ("isiZulu" with the I's); accented initials still sort after Z (no locale tables)
+  named.sort((a, b) => {
+    const x = a.label.toLowerCase();
+    const y = b.label.toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
   openPicker(t('displayLanguage'), items.concat(named), settings.lang, function (v: string) {
     settings.lang = v;
     saveSettings();
@@ -151,6 +158,41 @@ function pickLanguage(): void {
       reset(isLoggedIn() ? 'home' : settings.server ? 'login' : 'server');
     });
   });
+}
+
+function bitrateText(m: number): string {
+  return m ? m + ' Mb/s' : t('auto') + ' (' + Math.round(config.maxStreamingBitrate / 1000000) + ' Mb/s)';
+}
+
+/** streaming quality limit (next playback start) */
+function pickQuality(): void {
+  const items: PickItem[] = [];
+  for (let i = 0; i < BITRATES.length; i++) items.push({ label: bitrateText(BITRATES[i]), value: String(BITRATES[i]) });
+  openPicker(t('quality'), items, String(settings.maxBitrateMbps), function (v: string) {
+    settings.maxBitrateMbps = Number(v);
+    saveSettings();
+    log('settings', 'maxBitrateMbps=' + v + ' (next playback start)');
+    setRow(I.idx);
+  });
+}
+
+/** media segments: pick a type, then its action (None / Ask To Skip / Skip); back to the types */
+function pickSegments(focus?: string): void {
+  const items: PickItem[] = [];
+  for (let i = 0; i < SEGMENT_TYPES.length; i++) {
+    const ty = SEGMENT_TYPES[i];
+    items.push({ label: segmentTypeName(ty) + ': ' + segmentActionName(settings.segmentActions[ty]), value: ty });
+  }
+  openPicker(t('segActions'), items, '', function (ty: string) {
+    const acts: PickItem[] = [];
+    for (let j = 0; j < SEGMENT_ACTIONS.length; j++) acts.push({ label: segmentActionName(SEGMENT_ACTIONS[j]), value: SEGMENT_ACTIONS[j] });
+    openPicker(segmentTypeName(ty), acts, settings.segmentActions[ty], function (a: string) {
+      settings.segmentActions[ty] = a as (typeof SEGMENT_ACTIONS)[number];
+      saveSettings();
+      log('settings', 'segment ' + ty + '=' + a);
+      pickSegments(ty);
+    });
+  }, focus);
 }
 
 function activate(): void {
@@ -173,6 +215,12 @@ function activate(): void {
     return;
   } else if (id === 'lang') {
     pickLanguage();
+    return;
+  } else if (id === 'segments') {
+    pickSegments();
+    return;
+  } else if (id === 'quality') {
+    pickQuality();
     return;
   } else if (id === 'mode') {
     const i = STREAM_PREFS.indexOf(settings.streamMode);

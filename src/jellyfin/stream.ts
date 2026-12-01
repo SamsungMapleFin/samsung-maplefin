@@ -4,7 +4,7 @@
 import { config, type StreamMode } from '../config';
 import { settings } from '../settings';
 import { qs, TICKS_PER_SEC } from '../util';
-import { type MediaSource, type PlaybackInfo, api } from './api';
+import { type MediaSource, type PlaybackInfo, api, maxBitrate } from './api';
 import { log } from '../debug';
 
 export interface StreamInfo {
@@ -201,7 +201,7 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     p = setParam(p, 'SegmentLength', config.pluginSegmentLength);
     p = setParam(p, 'MinSegments', 1);
     p = setParam(p, 'BreakOnNonKeyFrames', 'false');
-    p = setParam(p, 'MaxStreamingBitrate', config.maxStreamingBitrate);
+    p = setParam(p, 'MaxStreamingBitrate', maxBitrate());
     // NO StartTimeTicks: Jellyfin answers 400 to hls1 segments carrying it, and the playlist always
     // covers the whole file anyway -> start position goes to the player (ResumePlay), time stays absolute
     p = p.replace(/([?&])StartTimeTicks=[^&]*&?/i, '$1').replace(/[?&]$/, '');
@@ -238,7 +238,7 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     p = setParam(p, 'SegmentLength', config.segmentLength);
     p = setParam(p, 'MinSegments', 1);
     p = setParam(p, 'BreakOnNonKeyFrames', 'false');
-    p = setParam(p, 'MaxStreamingBitrate', config.maxStreamingBitrate);
+    p = setParam(p, 'MaxStreamingBitrate', maxBitrate());
     if (!/[?&]ApiKey=/i.test(p)) p = setParam(p, 'ApiKey', settings.token); // api_key -> 401 on HLS
     base.segments = true;
     base.path = p;

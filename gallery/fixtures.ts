@@ -30,7 +30,16 @@ function movie(i: number) {
     Overview: m[8],
     ImageTags: { Primary: 'p' },
     BackdropImageTags: ['b'],
-    UserData: i === 1 || i === 6 ? { PlaybackPositionTicks: 2400000000, PlayedPercentage: 35 } : i === 0 ? { Played: true } : {},
+    UserData: i === 1 || i === 6 ? { PlaybackPositionTicks: 2400000000, PlayedPercentage: 35, IsFavorite: true } : i === 0 ? { Played: true } : {},
+    People: [
+      { Id: 'p1', Name: 'Halina Reijn', Role: 'Sintel', Type: 'Actor', PrimaryImageTag: 'pt' },
+      { Id: 'p2', Name: 'Thom Hoffman', Role: 'Shaman', Type: 'Actor', PrimaryImageTag: 'pt' },
+      { Id: 'p3', Name: 'Colin Levy', Type: 'Director', PrimaryImageTag: 'pt' },
+      { Id: 'p4', Name: 'Esther Wouda', Type: 'Writer' },
+      // a name outside the TV font (WGL4): the card shows the role instead of boxes
+      { Id: 'p5', Name: '\u82b1\u6c5f\u590f\u6a39', Role: 'Tanjiro Kamado (voice)', Type: 'Actor' },
+    ],
+    Chapters: [0, 2, 5, 8, 11, 13].map((min, n) => ({ StartPositionTicks: min * 60 * 10000000, Name: ['Opening', 'The Dragon', 'Snow', 'The Search', 'The Cave', 'Ending'][n], ImageTag: 'c' + n })),
     MediaSources: [
       {
         Id: 'ms' + i,
@@ -91,6 +100,12 @@ export function fixture(method: string, url: string): { status: number; body: st
   if (/\/QuickConnect\/Initiate/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
   if (/\/QuickConnect\/Connect/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
   if (/\/(SamsungMapleFin|JellyCast)\/Info/.test(u)) return j({ Name: 'SamsungMapleFin', Version: '0.2.1.0', Features: ['start-sec', 'trickplay-thumb'] });
+  if (/\/Users\/Public/.test(u)) return j([{ Id: 'u1', Name: 'Tester', HasPassword: true }, { Id: 'u2', Name: 'Kids', HasPassword: false }, { Id: 'u3', Name: 'Guest', HasPassword: true }]);
+  if (/\/Shows\/NextUp/.test(u)) return j({ Items: [episode(4, 1), episode(1, 3)], TotalRecordCount: 2 });
+  if (/\/MediaSegments\//.test(u)) return j({ Items: [{ Type: 'Intro', StartTicks: 3000000000, EndTicks: 4000000000 }, { Type: 'Outro', StartTicks: 8000000000, EndTicks: 9000000000 }] });
+  if (/\/Items\/[^/?]+\/Similar/.test(u)) return j({ Items: [movie(2), movie(4), movie(5), movie(7)], TotalRecordCount: 4 });
+  if (/\/Items\/[^/?]+\/LocalTrailers/.test(u)) return j([{ Id: 'tr1', Name: 'Trailer', Type: 'Trailer', ImageTags: { Primary: 't' } }]);
+  if (/\/Items\/[^/?]+\/SpecialFeatures/.test(u)) return j([{ Id: 'sf1', Name: 'Making of', Type: 'Video', ImageTags: { Primary: 't' } }, { Id: 'sf2', Name: 'Deleted scenes', Type: 'Video' }]);
   if (/\/UserItems\/Resume/.test(u)) return j({ Items: [movie(1), episode(2, 1), movie(6), episode(3, 2)], TotalRecordCount: 4 });
   if (/\/UserViews/.test(u))
     return j({

@@ -183,6 +183,12 @@ function icon(name, size, shape) {
   }
 }
 const tri = (pts) => (x, y) => inPoly(x, y, pts);
+/** inside a heart shape (two circles + a lower triangle) */
+function inHeart(x, y) {
+  if (Math.hypot(x - 0.33, y - 0.36) < 0.19 || Math.hypot(x - 0.67, y - 0.36) < 0.19) return true;
+  return y >= 0.36 && 0.86 - y - Math.abs(x - 0.5) * 1.15 >= 0;
+}
+
 const SHAPES = {
   play: tri([[0.28, 0.18], [0.82, 0.5], [0.28, 0.82]]),
   pause: (x, y) => y > 0.2 && y < 0.8 && ((x > 0.24 && x < 0.42) || (x > 0.58 && x < 0.76)),
@@ -205,6 +211,11 @@ const SHAPES = {
     inPoly(x, y, [[0.14, 0.38], [0.3, 0.38], [0.52, 0.18], [0.52, 0.82], [0.3, 0.62], [0.14, 0.62]]) ||
     Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.2) < 0.05 && x > 0.62 ||
     Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.34) < 0.05 && x > 0.7,
+  // filled heart: two circles + a triangle (favourite on); 'heart0' = its outline (off)
+  heart: (x, y) => inHeart(x, y),
+  heart0: (x, y) => inHeart(x, y) && !inHeart(0.5 + (x - 0.5) / 0.66, 0.5 + (y - 0.5) / 0.66),
+  // empty circle (not watched) next to 'check' (watched)
+  circle: (x, y) => Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.3) < 0.05,
   sub: (x, y) => {
     const d = sdRoundRect(x, y, 0.08, 0.2, 0.84, 0.6, 0.1);
     if (d > 0) return false;
@@ -255,7 +266,7 @@ pill('obtn-f', 120, 32, 16, WHITE, 1, { width: 2, color: A1 });
 pill('row-f', 372, 34, 8, WHITE, 1); // side menu row (track menu)
 pill('srow-f', 560, 36, 8, WHITE, 1); // settings row
 pill('panel', 640, 440, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
-pill('panel-tall', 640, 480, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
+pill('panel-tall', 640, 530, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
 pill('card', 640, 400, 18, SURFACE, 1);
 pill('card-pw', 680, 440, 18, SURFACE, 1); // password login card (drawn at exactly this size)
 pill('digit', 64, 84, 12, SURFACE2, 1);

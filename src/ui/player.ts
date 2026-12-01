@@ -3,12 +3,13 @@
 // 'segments' (default) -> the app plays Jellyfin's 60 s HLS TS segments one by one (position =
 // segment start + player time, seek = play the target segment at an offset); progressive
 // transcode fallbacks -> new PlaybackInfo with StartTimeTicks and a restarted stream.
-import { app, back, errText, go, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
+import { app, back, errText, go, replace, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
 import { config, IMG } from '../config';
 import { log } from '../debug';
 import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api } from '../jellyfin/api';
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
+import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
 import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, streamEnv } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subsFocus, subsUrl } from './subs';
@@ -16,6 +17,7 @@ import { asset, byId, div, move, setHtml, setText, vis } from './dom';
 import { closeTracks, openTracks } from './trackmenu';
 import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { closePlayInfo, openPlayInfo } from './playinfo';
+import { type PickItem, closePicker, openPicker } from './picker';
 import { t } from '../i18n';
 import type { Key } from '../platform/types';
 import { settings } from '../settings';
@@ -93,7 +95,7 @@ const P = {
   active: false,
   root: null as HTMLElement | null,
   /** OSD buttons (UP/DOWN while the OSD is up): audio/subtitles, info - arrow-reachable */
-  bar: makeBar('pb', ['audio|subtitles', 'info'], ['ob', 'obf']),
+  bar: makeBar('pb', ['audio|subtitles', 'scenes', 'info'], ['ob', 'obf']),
   osdFocus: 'bar' as 'bar' | 'btns',
   /** playback info panel: buffering stats, server session line, logged once per start */
   /** async warm-up before the (blocking) native Play(): playlist + first segment headers */
@@ -108,7 +110,23 @@ const P = {
   bufLastMs: 0,
   infoLogged: false,
   sess: '',
+  /** media segments (intro, commercial ...) of the item + per segment: handled (skipped / prompt
+   *  shown and dismissed) */
+  msegs: [] as MediaSeg[],
+  msegDone: [] as boolean[],
+  /** segment whose "Skip ..." prompt is on screen (-1 = none) */
+  msegAsk: -1,
+  msegTimer: 0 as unknown as ReturnType<typeof setTimeout>,
+  /** next episode of the series (loaded once per item; '' = none / not known) */
+  nextId: '',
+  nextFor: '',
 };
+
+/** like the server's default MaxResumePct: from here on a stop counts as watched */
+const WATCHED_PCT = 0.9;
+
+/** how long the "Skip ..." prompt stays when the user does nothing */
+const SKIP_PROMPT_MS = 10000;
 
 /** set by main.ts (memInfo lives there) */
 export const playerHooks = { mem: function (): string {
@@ -187,6 +205,7 @@ function ensureRoot(): void {
     barHtml(P.bar, 352, 200) +
     '</div>' +
     '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
+    '<div id="p-skip" class="btnf" style="left:718px;top:330px;width:210px;height:44px;visibility:hidden;z-index:4"></div>' +
     '<div id="p-busy" style="left:350px;top:300px;width:260px;height:52px;visibility:hidden;z-index:4">' + asset('busy', 0, 0, 260, 52) +
     '<div id="p-busyt" class="t c s18 c1" style="left:0px;top:15px;width:260px;height:23px"></div></div>';
   P.root = r;
@@ -280,6 +299,7 @@ function osdButtonsKey(k: Key): boolean {
   if (barMove(P.bar, k)) return true;
   if (k === 'enter') {
     if (P.bar.index === 0) openTrackMenu();
+    else if (P.bar.index === 1) openChapters();
     else openPlayInfo(infoProvider);
   } else if (k === 'up' || k === 'down' || k === 'back') osdFocusBar();
   else return false;
@@ -361,6 +381,7 @@ function clearTimers(): void {
   clearTimeout(P.seekTimer);
   clearTimeout(P.restartTimer);
   clearTimeout(P.osdTimer);
+  clearTimeout(P.msegTimer);
 }
 
 // ---------- self-check: log what the player really does (no need for the user to report it) ----------
@@ -402,6 +423,7 @@ const events = {
       if (P.state === 'buffering' || P.state === 'loading') setState('playing');
       seekArrived();
       updateOsd(true);
+      checkMediaSegments();
       return;
     }
     if (!P.timeMode && ms > 0) {
@@ -415,6 +437,7 @@ const events = {
     if (P.state === 'buffering' || P.state === 'loading') setState('playing');
     seekArrived();
     updateOsd(true);
+    checkMediaSegments();
   },
   onDuration(ms: number) {
     log('player', 'duration ' + ms);
@@ -442,10 +465,7 @@ const events = {
       return;
     }
     log('player', 'ended at ' + Math.round(P.posSec));
-    P.state = 'ended';
-    if (P.durSec) P.posSec = P.durSec;
-    finish();
-    back();
+    endWatched();
   },
   onError(msg: string, code?: number) {
     if (P.state === 'idle' || P.state === 'error') return;
@@ -530,10 +550,17 @@ function startTextSubs(): void {
   loadSubs(subsUrl(P.itemId, ms.Id, sub.Index), P.posSec);
 }
 
+/**
+ * the old stream's transcode must stop: "playback stopped" for its PlaySessionId makes the server kill
+ * it (DELETE /Videos/ActiveEncodings is what jellyfin-web uses, but Maple never sends a DELETE)
+ */
+function stopOldStream(): void {
+  if (P.stream && P.stream.method !== 'DirectPlay') report('stopped');
+}
+
 function restartAt(t: number): void {
-  const s = P.stream;
   app.platform.player.stop();
-  if (s) api.stopEncoding(s.playSessionId);
+  stopOldStream();
   P.posSec = t;
   start(t);
 }
@@ -698,6 +725,7 @@ function start(startSec: number): void {
         P.item = it;
         renderStatic();
       }
+      loadNext(it);
       P.durSec = ticksToSec(it.RunTimeTicks);
       // segments / direct play position themselves; only progressive fallbacks need StartTimeTicks
       const ticks = activeMode() === 'segments' ? 0 : Math.floor(startSec * TICKS_PER_SEC);
@@ -813,8 +841,7 @@ function finish(): void {
   }
   const s = P.stream;
   if (s) {
-    report('stopped');
-    if (s.method !== 'DirectPlay') api.stopEncoding(s.playSessionId).then(undefined, () => {});
+    report('stopped'); // also ends the transcode of this PlaySessionId on the server
   }
   P.stream = null;
   P.seg = null;
@@ -943,6 +970,75 @@ const infoProvider = {
   },
 };
 
+// ---------- media segments: intro / recap / commercial / preview / outro ----------
+// Per type (settings): None, AskToSkip ("Skip <type>" prompt, OK skips, RETURN dismisses) or Skip
+// (jumps over it by itself). Each segment is handled once; a seek re-arms the ones it leaves.
+
+function loadItemSegments(): void {
+  P.msegs = [];
+  P.msegDone = [];
+  hideSkipPrompt();
+  if (!P.itemId || P.rawUrl) return;
+  const id = P.itemId;
+  loadMediaSegments(id).then((list) => {
+    if (P.itemId !== id || !P.active) return;
+    P.msegs = list;
+    P.msegDone = [];
+    for (let i = 0; i < list.length; i++) P.msegDone.push(false);
+  });
+}
+
+/** time update: act when the position enters a segment with an action */
+function checkMediaSegments(): void {
+  if (!P.msegs.length) return;
+  const i = mediaSegmentAt(P.msegs, P.posSec);
+  if (i !== P.msegAsk && P.msegAsk >= 0) hideSkipPrompt();
+  if (i < 0 || P.msegDone[i] || P.state !== 'playing' || P.seekPending || P.seekTarget >= 0) return;
+  P.msegDone[i] = true;
+  const sg = P.msegs[i];
+  if (segmentAction(sg.type) === 'Skip') {
+    log('segments', 'auto skip ' + sg.type + ' ' + Math.round(sg.start) + '-' + Math.round(sg.end) + ' s');
+    // we are inside the player's time callback: Stop()/Play() must run outside it (see onEnded)
+    const gen = P.gen;
+    setTimeout(function () {
+      if (gen === P.gen && P.active && P.state === 'playing') skipSegment(i);
+    }, config.segmentGapMs);
+    return;
+  }
+  P.msegAsk = i;
+  const el = byId('p-skip');
+  setText(el, t('segSkip', segmentTypeName(sg.type)));
+  vis(el, true);
+  clearTimeout(P.msegTimer);
+  P.msegTimer = setTimeout(hideSkipPrompt, Math.min(SKIP_PROMPT_MS, Math.max(2000, (sg.end - P.posSec) * 1000)));
+}
+
+function hideSkipPrompt(): void {
+  clearTimeout(P.msegTimer);
+  P.msegAsk = -1;
+  vis(byId('p-skip'), false);
+}
+
+/** jump to the end of segment i (an outro running to the end finishes the video) */
+function skipSegment(i: number): void {
+  const sg = P.msegs[i];
+  hideSkipPrompt();
+  if (!sg) return;
+  if (P.durSec && sg.end >= P.durSec - 10) {
+    log('segments', 'skip ' + sg.type + ' to the end: finished');
+    endWatched();
+    return;
+  }
+  P.seekTarget = clamp(sg.end, 0, Math.max(0, P.durSec ? P.durSec - 5 : sg.end));
+  commitSeek();
+}
+
+/** a user seek: segments it lands in count as handled (they want to watch it), the others re-arm */
+function rearmSegments(target: number): void {
+  for (let i = 0; i < P.msegs.length; i++) P.msegDone[i] = target >= P.msegs[i].start && target < P.msegs[i].end;
+  hideSkipPrompt();
+}
+
 // ---------- seek preview ----------
 // LEFT/RIGHT/FF/RW only move a target marker (video keeps playing); OK commits ONE seek, RETURN
 // cancels, 5 s without keys cancels. Quick repeats in one direction accelerate the step.
@@ -1070,20 +1166,45 @@ function trickInfo(it: Item | null): void {
   }
 }
 
-/** item from Home rows has no Trickplay field: fetch it once (only when the plugin can crop) */
+/** item from Home rows has no Trickplay / Chapters fields: fetch the full item once */
 function ensureTrick(): void {
-  if (!streamEnv.pluginTrickplay || !P.itemId || P.rawUrl) return;
-  if (P.item && P.item.Trickplay) {
+  if (!P.itemId || P.rawUrl) return;
+  if (P.item && P.item.Chapters && (P.item.Trickplay || !streamEnv.pluginTrickplay)) {
     trickInfo(P.item);
     return;
   }
   const id = P.itemId;
   api.item(id).then(
     (it) => {
-      if (P.itemId === id) trickInfo(it);
+      if (P.itemId !== id) return;
+      if (P.item && !P.item.Chapters && it.Chapters) P.item.Chapters = it.Chapters;
+      trickInfo(it);
     },
     () => {},
   );
+}
+
+/** scenes (chapters) list: OK jumps there */
+function openChapters(): void {
+  const ch = (P.item && P.item.Chapters) || [];
+  if (ch.length < 2 || !P.stream) {
+    toast(t('nothingHere'), 'info');
+    return;
+  }
+  const items: PickItem[] = [];
+  let cur = 0;
+  for (let i = 0; i < ch.length; i++) {
+    const sec = ticksToSec(ch[i].StartPositionTicks);
+    if (sec <= P.posSec) cur = i;
+    items.push({ label: fmtTime(sec) + '   ' + (ch[i].Name || t('scenes') + ' ' + (i + 1)), value: String(sec) });
+  }
+  openPicker(t('scenes'), items, items[cur].value, function (v: string) {
+    const target = Number(v);
+    log('seek', 'chapter -> ' + target);
+    P.seekTarget = clamp(target, 0, Math.max(0, P.durSec ? P.durSec - 5 : target));
+    rearmSegments(P.seekTarget);
+    commitSeek();
+  });
 }
 
 function trickUrl(idx: number): string {
@@ -1334,7 +1455,6 @@ function commitSeek(): void {
 
 /** stop first (no old picture continuing), then a new stream at the target (trimmed playlist) */
 function restartAtTarget(target: number, why: string): void {
-  const s = P.stream;
   // never Stop() a player that was told to Play() < 3 s ago (native calls on an initialising player
   // are what resets the TV): show the target now, do the restart when it is safe
   const wait = config.restartSafeMs - (new Date().getTime() - P.playCallAt);
@@ -1350,7 +1470,7 @@ function restartAtTarget(target: number, why: string): void {
   }
   log('seek', why + ' to ' + Math.round(target));
   app.platform.player.stop();
-  if (s) api.stopEncoding(s.playSessionId).then(undefined, () => {});
+  stopOldStream();
   seekStarted(target, why);
   start(target);
 }
@@ -1369,9 +1489,58 @@ function checkJump(): void {
 }
 
 function stopAndBack(): void {
+  if (watchedEnough()) {
+    endWatched();
+    return;
+  }
   finish();
   P.state = 'idle';
   back();
+}
+
+// ---------- watched + next episode ----------
+
+/** the next episode's id, fetched in the background when an episode starts */
+function loadNext(it: Item): void {
+  if (P.nextFor === it.Id) return;
+  P.nextFor = it.Id;
+  P.nextId = '';
+  if (it.Type !== 'Episode' || !it.SeriesId) return;
+  const id = it.Id;
+  api.nextEpisode(it.SeriesId, id).then(
+    (n) => {
+      if (P.nextFor !== id) return;
+      P.nextId = n ? n.Id : '';
+      log('play', 'next episode: ' + (n ? episodeCode(n) + n.Name : 'none'));
+    },
+    () => {},
+  );
+}
+
+/** stopped in the end credits (outro segment) or past WATCHED_PCT: counts as watched */
+function watchedEnough(): boolean {
+  if (!P.stream || !P.durSec || P.posSec <= 0) return false;
+  for (let i = 0; i < P.msegs.length; i++) {
+    const sg = P.msegs[i];
+    if (sg.type === 'Outro' && sg.end >= P.durSec - 30 && P.posSec >= sg.start - 2) return true;
+  }
+  return P.posSec >= P.durSec * WATCHED_PCT;
+}
+
+/**
+ * the video was watched (ended, outro skipped / reached, stopped in the credits): report the full
+ * duration (the server marks it played, whatever its MaxResumePct) and, for an episode, show the
+ * next one's details (Play focused) instead of going back
+ */
+function endWatched(): void {
+  log('play', 'watched (at ' + Math.round(P.posSec) + '/' + Math.round(P.durSec) + ' s)' + (P.nextId ? ' -> next episode' : ''));
+  P.state = 'ended';
+  if (P.durSec) P.posSec = P.durSec;
+  const next = P.item && P.item.Type === 'Episode' ? P.nextId : '';
+  if (P.item && P.item.SeriesId) cachedApi.forget(itemKey(P.item.SeriesId));
+  finish();
+  if (next) replace('details', { id: next });
+  else back();
 }
 
 export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string; sec?: number; start?: number; text?: string }) => string } = {
@@ -1397,6 +1566,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.state = 'idle';
     P.seekTarget = -1;
     P.seekPending = false;
+    P.bar.index = 0; // a new video starts with the first OSD button
     applySubMethod(); // the subtitle setting applies from this start on
     thRelease();
     P.trick = null;
@@ -1409,6 +1579,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.progressTimer = setInterval(onProgressTick, config.progressIntervalMs);
     start((p.start as number) || 0);
     ensureTrick();
+    loadItemSegments();
   },
   leave() {
     P.active = false;
@@ -1418,12 +1589,15 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     clearSubs();
     closeTracks();
     closePlayInfo();
+    closePicker();
     P.osdVisible = false;
     P.cueIdx = -1;
     endPreview();
     P.seekPending = false;
     osdFocusBar();
     thRelease();
+    hideSkipPrompt();
+    P.msegs = [];
     vis(byId('p-osd'), false);
     vis(byId('p-busy'), false);
     setHtml(byId('p-subt'), '');
@@ -1431,9 +1605,19 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
   },
   key(k: Key) {
     if (P.osdFocus === 'btns' && P.osdVisible && P.seekTarget < 0 && osdButtonsKey(k)) return true;
+    if (P.msegAsk >= 0 && P.seekTarget < 0 && (k === 'enter' || k === 'back')) {
+      // "Skip ..." prompt: OK skips, RETURN only dismisses it
+      const i = P.msegAsk;
+      if (k === 'enter') {
+        log('segments', 'skip ' + P.msegs[i].type + ' (OK)');
+        skipSegment(i);
+      } else hideSkipPrompt();
+      return true;
+    }
     switch (k) {
       case 'enter':
         if (P.seekTarget >= 0) {
+          rearmSegments(P.seekTarget);
           commitSeek();
           return true;
         }

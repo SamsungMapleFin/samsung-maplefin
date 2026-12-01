@@ -182,6 +182,8 @@ function XMLHttpRequest() {
   x.send = function (body) {
     __http.push(x._m + ' ' + x._u);
     __httpAll.push(x._m + ' ' + x._u);
+    // like Maple 5.1: a DELETE / PUT is never sent and never completes (readyState stays 1)
+    if (x._m === 'DELETE' || x._m === 'PUT') return;
     setTimeout(function () {
       var resp = null;
       for (var i = 0; i < __routes.length; i++) {

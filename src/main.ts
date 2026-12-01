@@ -162,7 +162,8 @@ export function debugCommand(c: { cmd: string; text?: string; url?: string; star
       // text = "home" | "login" | "library:<viewId>" | "details:<itemId>"
       const parts = t.split(':');
       // text = "home" | "login" | "server" | "search" | "library:<viewId>" | "details:<itemId>"
-      if (parts[0] === 'library') go('library', { view: { Id: parts[1], Name: parts[1], Type: 'CollectionFolder' } });
+      // "library:<viewId>[:<title>]"
+      if (parts[0] === 'library') go('library', { view: { Id: parts[1], Name: parts[2] || parts[1], Type: 'CollectionFolder' } });
       else if (parts[0] === 'details') go('details', { id: parts[1] });
       else if (parts[0] === 'back') back();
       else go(parts[0]);
