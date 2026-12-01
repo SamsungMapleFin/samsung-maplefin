@@ -1,5 +1,15 @@
 # SamsungMapleFin status
 
+## 0.5.31 (BUILT, green; NOT verified on a TV yet)
+
+- **Faster seeks with the server plugin:** a seek stays in the running playback session (same
+  PlaySessionId, only `SmfStartSec` changes). No new PlaybackInfo and no stopped / started reports
+  (about 2-3 s of the ~4.5 s from OK to a ready segment on the server, per the Jellyfin log).
+  Jellyfin restarts its ffmpeg at the requested segment by itself. Track / burn-in / quality
+  changes still restart with a new PlaybackInfo.
+- TV check: seek forward and back a few minutes; picture at the target, Jellyfin dashboard shows
+  one continuous session; Settings -> Logs: `re-seek in session ...`.
+
 ## 0.5.30 (BUILT, green; NOT verified on a TV yet)
 
 - **Settings in sections** (General, Media playback, Subtitles, Server), name left / value right,
