@@ -329,8 +329,9 @@ try {
     return false;
   })();
   if (!ready) throw new Error('Maple did not load the widget within 60 s (see tvemu/out/hw.log)');
-  // the app's own boot (login check -> home) must be over before a test navigates anywhere
-  await makeApi({ name: 'boot' }, { checks: [], shots: [] }).waitFor('the app on its first screen', 'var s = SamsungMapleFin.app.stack; return s.length > 0 && s[s.length - 1].screen.name === "home" && document.getElementById("h-rows").innerHTML.length > 0;', 45000);
+  // the app's own boot (shell.js loads app.js, login check -> home) must be over before a test
+  // navigates anywhere; on a slow machine the page answers before app.js is even there
+  await makeApi({ name: 'boot' }, { checks: [], shots: [] }).waitFor('the app on its first screen', 'if (!window.SamsungMapleFin || !SamsungMapleFin.app) return false; var s = SamsungMapleFin.app.stack, h = document.getElementById("h-rows"); return s.length > 0 && s[s.length - 1].screen.name === "home" && !!h && h.innerHTML.length > 0;', 60000);
   console.log('[tv] Maple up in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s (' + execFileSync('cat', [TVEMU + '/FIRMWARE']).toString().trim() + '), server ' + SERVER);
   for (const test of TESTS) {
     if (ONLY && ONLY.indexOf(test.name) < 0) continue;
