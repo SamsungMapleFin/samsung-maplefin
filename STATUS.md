@@ -1,5 +1,14 @@
 # SamsungMapleFin status
 
+## 0.5.30 (BUILT, green; NOT verified on a TV yet)
+
+- **Settings in sections** (General, Media playback, Subtitles, Server), name left / value right,
+  drop-downs for choices with more than two values; subtitle size + background moved from the player's
+  track menu to Settings -> Subtitles, with a sample subtitle where the player draws them.
+- **"Please wait" pill sized by its text** (table + busy.png ends; no overflow in any language).
+- **JellyCast name dropped:** settings key `settings` (old `jellycast` still read), plugin protocol
+  `SmfStartSec` / `SmfInfo` / `#EXT-X-SMF-START` (plugin 0.2.8+), no `/JellyCast` plugin routes.
+
 ## 0.5.29 (BUILT, green; NOT verified on a TV yet)
 
 Everything below passes the SpiderMonkey 1.6 / libJs.so smoke scenario and the TV render tests
