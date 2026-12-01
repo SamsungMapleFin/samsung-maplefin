@@ -39,8 +39,12 @@ your Jellyfin server.
 | Player: seek preview and subtitles | Audio and subtitle selection |
 | ![Search](docs/gallery/search-results.png) | ![Server selection](docs/gallery/server.png) |
 | Search | Server selection on first start |
+| ![Skip intro](docs/gallery/player-skip-intro.png) | |
+| Skip intro, recap, credits and commercials | |
 
-Rendered from the app's screen gallery (`npm run gallery:shots`) with demo data. Images from the
+Rendered by the TV's own browser: Maple 5.1 from the 2010 C-series firmware, run in the emulator
+([`tvemu/`](tvemu/README.md), `node tvemu/run.mjs --tests site-shots --site`) with demo data. The
+video area shows a still, the TV fonts are their metric-compatible Liberation stand-ins. Images from the
 Blender Foundation / Blender Studio open movies (Sintel, Big Buck Bunny, Tears of Steel, Elephants Dream,
 Cosmos Laundromat, Spring, Sprite Fright, Coffee Run) under CC BY 2.5/3.0/4.0; see
 [`gallery/media/CREDITS.md`](gallery/media/CREDITS.md). Titles and descriptions are made up for the gallery.
