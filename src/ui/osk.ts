@@ -4,7 +4,7 @@
 import { t } from '../i18n';
 import { app, uiGen } from '../app';
 import type { Key } from '../platform/types';
-import { byId, div, esc, mk, setClass, setHtml, vis } from './dom';
+import { buildOnce, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 
 const ROWS_ABC = ['abcdefghij', 'klmnopqrst', 'uvwxyz.-:/', '1234567890']; // ':' '/' for server addresses
 const ROWS_PL = ['ąćęłńóśźż!', // i18n-allow (letters of the accent layout)
@@ -73,12 +73,11 @@ function make(): void {
   root.style.zIndex = '35'; // above the focus ring (30)
   root.style.visibility = 'hidden';
   K.root = root;
-  root.innerHTML =
-    div('line', 0, 0, 960, 2, '') +
+  buildOnce(root, div('line', 0, 0, 960, 2, '') +
     '<div id="osk-title" class="t s15 c2" style="left:160px;top:14px;width:640px;height:20px"></div>' +
     '<div class="fls" style="left:160px;top:38px;width:600px;height:46px"></div>' +
     '<div id="osk-val" class="t s18 c1" style="left:178px;top:50px;width:564px;height:24px"></div>' +
-    '<div id="osk-keys" style="left:0px;top:0px;width:960px;height:' + (540 - PY) + 'px">' + keysHtml() + '</div>';
+    '<div id="osk-keys" style="left:0px;top:0px;width:960px;height:' + (540 - PY) + 'px">' + keysHtml() + '</div>');
 }
 
 function showValue(): void {

@@ -3,6 +3,7 @@
 // Not covered here (no such plugin in the emulator): video playback, the ImageViewer backdrop; the
 // player logic is in the SpiderMonkey / libJs.so smoke scenario (smoke/scenario.js).
 import { SEEK_TRANSITION } from './seek-transition.mjs';
+import { REPAINT_BUDGET } from './repaint-budget.mjs';
 
 const nav = (where) => 'SamsungMapleFin.cmd({ cmd: "navigate", text: ' + JSON.stringify(where) + ' }); return true;';
 const top = 'var s = SamsungMapleFin.app.stack, e = s[s.length - 1]; return e.screen.name + " " + (e.screen.describe ? e.screen.describe() : "");';
@@ -166,4 +167,5 @@ export const TESTS = [
       await t.key('RETURN');
     },
   },
+  REPAINT_BUDGET,
 ];

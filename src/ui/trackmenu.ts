@@ -5,7 +5,7 @@ import { app, uiGen } from '../app';
 import type { MediaSource } from '../jellyfin/api';
 import { type TrackSel, isTextSub, streamsOf, trackLabel } from '../jellyfin/tracks';
 import type { Key } from '../platform/types';
-import { byId, div, esc, mk, setClass, setHtml, vis } from './dom';
+import { buildOnce, byId, div, esc, mk, setClass, setHtml, setImg, vis } from './dom';
 import { Grid } from './grid';
 import { t } from '../i18n';
 import { setSubsDelay, subsDelay } from './subs';
@@ -39,11 +39,10 @@ function make(): void {
   const r = mk(byId('app')!, 'tm', 'sf', 560, 0, 400, 540);
   r.style.zIndex = '35'; // above the focus ring (30)
   r.style.visibility = 'hidden';
-  r.innerHTML =
-    div('line', 0, 0, 2, 540, '') +
+  buildOnce(r, div('line', 0, 0, 2, 540, '') +
     div('t s19 b c1', 16, 26, 360, 26, esc(t('audio') + ' / ' + t('subtitles'))) +
     '<div id="tm-rows" style="left:0px;top:' + TOP + 'px;width:400px;height:' + ROWS * ROW_H + 'px"></div>' +
-    '';
+    '');
   TM.root = r;
 }
 
@@ -56,13 +55,16 @@ function isOn(e: Entry): boolean {
   return (e.kind === 'audio' && e.index === TM.sel.audio) || (e.kind === 'sub' && e.index === TM.sel.sub);
 }
 
-function rowInner(e: Entry, f: boolean): string {
+function rowInner(e: Entry, f: boolean, i: number): string {
   const label = e.kind === 'delay' ? delayLabel() : e.label;
   return (
-    '<div class="t" style="left:14px;top:0px;width:310px;height:34px">' + esc(label) + '</div>' +
-    (isOn(e) ? '<img src="' + IMG.b + 'i-check-' + (f ? 'd' : 'l') + '.png" width="20" height="20" style="left:340px;top:7px">' : '')
+    '<div id="tml' + i + '" class="t" style="left:14px;top:0px;width:310px;height:34px">' + esc(label) + '</div>' +
+    (isOn(e) ? '<img id="tmc' + i + '" src="' + IMG.b + 'i-check-' + (f ? 'd' : 'l') + '.png" width="20" height="20" style="left:340px;top:7px">' : '')
   );
 }
+
+/** per visible row: has a check mark (setRow rebuilds a row only when this changes) */
+let TM_SHAPE: { [i: number]: string } = {};
 
 function render(): void {
   const g = TM.grid;
@@ -75,9 +77,11 @@ function render(): void {
     if (e.kind === 'hdr') h += div('t s12 b ca', 16, y + 14, 360, 18, esc(e.label));
     else {
       const f = i === g.index;
-      h += '<div id="tmr' + i + '" class="' + (f ? 'mrowf' : 'mrow') + '" style="left:12px;top:' + y + 'px;width:372px;height:34px">' + rowInner(e, f) + '</div>';
+      h += '<div id="tmr' + i + '" class="' + (f ? 'mrowf' : 'mrow') + '" style="left:12px;top:' + y + 'px;width:372px;height:34px">' + rowInner(e, f, i) + '</div>';
     }
   }
+  TM_SHAPE = {};
+  for (let j = r[0]; j < r[1]; j++) if (g.items[j]) TM_SHAPE[j] = String(isOn(g.items[j]!));
   setHtml(byId('tm-rows'), h);
 }
 
@@ -86,7 +90,18 @@ function setRow(i: number, f: boolean): void {
   if (!e || e.kind === 'hdr') return;
   const el = byId('tmr' + i);
   setClass(el, f ? 'mrowf' : 'mrow');
-  setHtml(el, rowInner(e, f));
+  // the same row (check mark or not): the label text + the check's src only (a new row inner is
+  // invalidated from the screen origin, dom.ts flat regions)
+  const shape = String(isOn(e));
+  if (TM_SHAPE[i] === shape) {
+    setHtml(byId('tml' + i), esc(e.kind === 'delay' ? delayLabel() : e.label));
+    const ck = byId('tmc' + i);
+    const src = IMG.b + 'i-check-' + (f ? 'd' : 'l') + '.png';
+    setImg(ck, src);
+    return;
+  }
+  TM_SHAPE[i] = shape;
+  setHtml(el, rowInner(e, f, i));
 }
 
 export function tracksOpen(): boolean {

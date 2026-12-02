@@ -8,7 +8,7 @@ import { t } from '../i18n';
 import { request } from '../net';
 import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
-import { byId, div, esc, setClass, setHtml, setText } from './dom';
+import { buildOnce, byId, div, esc, setClass, setHtml, setText } from './dom';
 import { cancelEdit, editText } from './textinput';
 
 interface Found {
@@ -66,13 +66,12 @@ function ensureRoot(): void {
   if (SV.root && SV.uiGen === uiGen()) return;
   SV.uiGen = uiGen();
   const r = screenRoot('server');
-  r.innerHTML =
-    div('t c s28 b c1', 0, 64, 960, 34, esc(t('selectServer'))) +
+  buildOnce(r, div('t c s28 b c1', 0, 64, 960, 34, esc(t('selectServer'))) +
     '<div id="sv-list" style="left:0px;top:' + LIST_Y + 'px;width:960px;height:' + ROWS * ROW_STEP + 'px"></div>' +
     '<div id="sv-status" class="t c s14 ca" style="left:100px;top:368px;width:760px;height:18px"></div>' +
     '<div id="sv-help" class="t c s13 c3" style="left:100px;top:390px;width:760px;height:18px"></div>' +
     '<div id="sv-b0" class="btn" style="left:254px;top:420px;width:210px;height:44px">' + esc(t('networkDiscovery')) + '</div>' +
-    '<div id="sv-b1" class="btn" style="left:496px;top:420px;width:210px;height:44px">' + esc(t('addServer')) + '</div>';
+    '<div id="sv-b1" class="btn" style="left:496px;top:420px;width:210px;height:44px">' + esc(t('addServer')) + '</div>');
   SV.root = r;
 }
 

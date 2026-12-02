@@ -8,17 +8,18 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url).pathname;
+const OUTD = (process.env.TVEMU_OUTDIR || HERE + 'out').replace(/\/$/, '') + '/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = [];
 const out = (s) => {
   lines.push(s);
   console.log('[seek-transition] ' + s);
-  writeFileSync(HERE + 'out/seek-transition.txt', lines.join('\n') + '\n');
+  writeFileSync(OUTD + 'seek-transition.txt', lines.join('\n') + '\n');
 };
 
 /** screen updates (shim log, ms modulo 1e9) in [a, b] */
 function updates(a, b) {
-  const log = existsSync(HERE + 'out/hw.log') ? readFileSync(HERE + 'out/hw.log', 'latin1') : '';
+  const log = existsSync(OUTD + 'hw.log') ? readFileSync(OUTD + 'hw.log', 'latin1') : '';
   const base = a - (a % 1e9);
   const r = [];
   const re = /UPD (\d+) (\d+) (-?\d+),(-?\d+) (\d+)x(\d+)/g;
@@ -53,7 +54,7 @@ export const SEEK_TRANSITION = {
       await t.waitFor('Stop() done', 'return true;', 10000); // answers once the blocking Stop is over
       const stopLine = await (async () => {
         for (let i = 0; i < 20; i++) {
-          const l = readFileSync(HERE + 'out/js.log', 'latin1').split('\n').filter((x) => x.indexOf('[emu] player Stop block') >= 0).pop();
+          const l = readFileSync(OUTD + 'js.log', 'latin1').split('\n').filter((x) => x.indexOf('[emu] player Stop block') >= 0).pop();
           if (l) return l;
           await sleep(200);
         }

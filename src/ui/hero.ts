@@ -6,7 +6,7 @@ import { IMG } from '../config';
 import { type Item, logoUrl } from '../jellyfin/api';
 import { fmtRuntime } from '../util';
 import { episodeCode } from './cards';
-import { div, esc } from './dom';
+import { div, esc, photo } from './dom';
 import { clampHtml, wrap } from './text';
 
 const DOT = '<span class="c3">  •  </span>';
@@ -46,7 +46,8 @@ export function heroHtml(it: Item, o: HeroOpts): string {
   const logo = logoUrl(it, Math.min(o.w, 420), o.titleH);
   let html: string;
   if (logo) {
-    html = div('', 0, 0, o.w, o.titleH, '<img class="si" src="' + esc(logo) + '" style="left:0px;bottom:0px">');
+    // natural size, bottom left in the title box (a box background: see dom.ts photo)
+    html = photo(logo, 0, 0, o.w, o.titleH, 'sib');
   } else {
     const size = o.titleH >= 80 ? 38 : 30;
     const lh = size + 8;

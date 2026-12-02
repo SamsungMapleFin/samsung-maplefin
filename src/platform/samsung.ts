@@ -5,6 +5,7 @@ import { config } from '../config';
 import { crumb, log } from '../debug';
 import { pickLang, t } from '../i18n';
 import type { Backdrop, Key, PlayHint, Platform, Player, PlayerEvents, Storage, TextInputOpts } from './types';
+import { buildOnce, setHtml } from '../ui/dom';
 
  
 declare const Common: any;
@@ -324,8 +325,7 @@ const ivCallbacks = {
 function ivObject(): any {
   if (IV.obj) return IV.obj;
   const holder = document.createElement('div');
-  holder.innerHTML =
-    '<object id="pluginImageViewer" border=0 classid="clsid:SAMSUNG-INFOLINK-IMAGEVIEWER" style="position:absolute;left:0px;top:0px;width:960px;height:540px"></object>';
+  buildOnce(holder, '<object id="pluginImageViewer" border=0 classid="clsid:SAMSUNG-INFOLINK-IMAGEVIEWER" style="position:absolute;left:0px;top:0px;width:960px;height:540px"></object>');
   document.body.insertBefore(holder, document.body.firstChild);
   const iv = el('pluginImageViewer');
   (window as any).JCIV = ivCallbacks;
@@ -470,7 +470,7 @@ function audioObject(): any {
   let a = el('pluginObjectAudio');
   if (!a) {
     const holder = document.createElement('div');
-    holder.innerHTML = '<object id="pluginObjectAudio" border=0 classid="clsid:SAMSUNG-INFOLINK-AUDIO" style="position:absolute;left:0px;top:0px;width:0px;height:0px"></object>';
+    buildOnce(holder, '<object id="pluginObjectAudio" border=0 classid="clsid:SAMSUNG-INFOLINK-AUDIO" style="position:absolute;left:0px;top:0px;width:0px;height:0px"></object>');
     document.body.appendChild(holder);
     a = el('pluginObjectAudio');
   }
@@ -524,11 +524,11 @@ function volumeOsd(vol: number, muted: boolean): void {
     T.volOsd = o;
   }
   const v = Math.max(0, Math.min(100, vol));
-  o.innerHTML = muted
+  setHtml(o, muted
     ? '<div class="t s18 b c1" style="left:16px;top:0px;width:268px;height:44px;line-height:44px">' + t('mute') + '</div>'
     : '<div class="volbar" style="left:16px;top:19px;width:220px;height:6px"></div>' +
       '<div class="volfill" style="left:16px;top:19px;width:' + Math.round((220 * v) / 100) + 'px;height:6px"></div>' +
-      '<div class="t s18 b c1" style="left:244px;top:0px;width:44px;height:44px;line-height:44px">' + (vol >= 0 ? String(vol) : '?') + '</div>';
+      '<div class="t s18 b c1" style="left:244px;top:0px;width:44px;height:44px;line-height:44px">' + (vol >= 0 ? String(vol) : '?') + '</div>');
   o.style.visibility = 'visible';
   clearTimeout(T.volTimer);
   T.volTimer = setTimeout(function () {
@@ -676,6 +676,7 @@ function textInput(o: TextInputOpts): boolean {
     sc.type = 'text/javascript';
     (sc as any).onload = imeLoaded;
     (sc as any).onerror = imeLoadFailed;
+    // eslint-disable-next-line no-restricted-syntax -- a <script> element, not an image
     sc.src = '$MANAGER_WIDGET/Common/IME/ime2.js';
     document.getElementsByTagName('head')[0].appendChild(sc);
   } catch (e) {

@@ -1,5 +1,26 @@
 # SamsungMapleFin status
 
+## 0.5.33 (BUILT, green; NOT verified on a TV yet)
+
+- **Smoother UI: far less repainting.** Maple 5.1 repaints from the screen's (or the parent's)
+  top-left corner when an <img> without width/height gets a src, when an element is moved with
+  left+top, and when new nested elements are inserted. Fixes (docs/PERFORMANCE.md): server images
+  load in a detached Image and become the background of a fixed box; lists / grids / the Home strip
+  are flat regions; Home rows rebuild only on data change; prefetched details render in one paint;
+  overlay PNGs preloaded at boot (info panel, settings: background and text in one paint); rows of
+  settings / drop-downs / track menu recoloured in place. 57 measured moves: 44.6 -> 17.5 Mpx
+  (Home row change 1.2-2.6 Mpx -> ~0.55 Mpx, back to Home ~2.9 -> ~0.5 Mpx).
+- **Seek preview hold (LEFT/RIGHT held):** thumbnails with fixed size (640x445 -> 320x136 per step),
+  knob + bubble in a 51 px strip (~900x203 -> ~900x51 per step).
+- **Home:** after the player / details the focus stays on the same film when Continue Watching
+  reorders; the hero and backdrop follow the focused card.
+- **Favourite heart** redrawn (smooth sides, 2 px outline).
+- Regression guards: lint rules (tools/lint/maple-rules.mjs), DOM-work budgets per key in the smoke,
+  repaint-area budgets in `npm run test:tv` (repaint-budget, area not time).
+- TV check: Home row up/down and back from a film (fast, focus on the same film, right backdrop);
+  details / library / settings moves; player Info panel opens with its background; hold RIGHT in the
+  seek preview; the heart on a film's Favourite button.
+
 ## 0.5.32 (BUILT, green; NOT verified on a TV yet)
 
 - **Seek transition:** after OK (also scenes, Skip Intro, audio / burn-in changes) the target's

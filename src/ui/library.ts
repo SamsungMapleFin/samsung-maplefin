@@ -11,7 +11,7 @@ import { log } from '../debug';
 import { type PickItem, openPicker } from './picker';
 import type { Key } from '../platform/types';
 import { POSTER, cardHtml, cardTitle, emptyHtml } from './cards';
-import { byId, setText, setPage } from './dom';
+import { buildOnce, byId, flatRegion, setFlat, setText } from './dom';
 import { barMove } from './actionbar';
 import { textWidth } from './fontmetrics';
 import { counterHide, counterShow, ringHide, ringShow } from './focusring';
@@ -136,10 +136,9 @@ function ensureRoot(): void {
   if (LB.root && LB.uiGen === uiGen()) return;
   LB.uiGen = uiGen();
   const r = screenRoot('library');
-  r.innerHTML =
-    '<div id="lb-title" class="t s24 b c1" style="left:32px;top:54px;width:' + TITLE_W + 'px;height:30px"></div>' +
+  buildOnce(r, '<div id="lb-title" class="t s24 b c1" style="left:32px;top:54px;width:' + TITLE_W + 'px;height:30px"></div>' +
     barHtml(LB.bar, 416, 54) +
-    '<div id="lb-grid" style="left:0px;top:' + GRID_Y + 'px;width:960px;height:' + (540 - GRID_Y) + 'px"></div>';
+    flatRegion('lb-grid', 0, GRID_Y, 960, 540 - GRID_Y));
   LB.root = r;
 }
 
@@ -151,7 +150,7 @@ function buildPage(): void {
   LB.builtFirst = g.first;
   LB.builtGen = LB.dataGen;
   if (!g.total) {
-    setPage(byId('lb-grid'), emptyHtml(32, 140, 896, LB.pages[0] === 'done' ? t('nothingHere') : '\u2026'));
+    setFlat(byId('lb-grid'), emptyHtml(32, 140, 896, LB.pages[0] === 'done' ? t('nothingHere') : '\u2026'), 960, 540 - GRID_Y);
     return;
   }
   const r = g.range();
@@ -162,7 +161,7 @@ function buildPage(): void {
   }
   // static peek of the next page's first row (cut by the screen bottom): there is more below
   for (let j = r[1]; j < Math.min(g.total, r[1] + COLS); j++) h += cardHtml(g.items[j], X0 + (j - r[1]) * POSTER.stepX, 4 + ROWS * POSTER.stepY, POSTER, 0);
-  setPage(byId('lb-grid'), h);
+  setFlat(byId('lb-grid'), h, 960, 540 - GRID_Y);
   perfMark('library page', t0);
 }
 

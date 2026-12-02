@@ -7,6 +7,9 @@
 #app img { position: absolute; border: 0px; }
 #app span { position: static; }
 #app img.il { position: static; vertical-align: -2px; }
+/* server images: a fixed box with the image as its background at natural size (dom.ts photo) */
+.si { background-repeat: no-repeat; }
+.sib { background-position: left bottom; }
 
 /* type scale (px) */
 .s12 { font-size: 12px; line-height: 16px; }

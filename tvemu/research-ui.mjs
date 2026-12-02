@@ -6,15 +6,16 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url).pathname;
+const OUTD = (process.env.TVEMU_OUTDIR || HERE + 'out').replace(/\/$/, '') + '/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = [];
 const out = (s) => {
   lines.push(s);
   console.log('[ui] ' + s);
-  writeFileSync(HERE + 'out/research-ui.txt', lines.join('\n') + '\n');
+  writeFileSync(OUTD + 'research-ui.txt', lines.join('\n') + '\n');
 };
 function updates(a, b) {
-  const log = existsSync(HERE + 'out/hw.log') ? readFileSync(HERE + 'out/hw.log', 'latin1') : '';
+  const log = existsSync(OUTD + 'hw.log') ? readFileSync(OUTD + 'hw.log', 'latin1') : '';
   const base = a - (a % 1e9);
   const r = [];
   const re = /UPD (\d+) (\d+) (-?\d+),(-?\d+) (\d+)x(\d+)/g;

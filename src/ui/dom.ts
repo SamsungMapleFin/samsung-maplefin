@@ -22,17 +22,83 @@ export function asset(name: string, x: number, y: number, w: number, h: number, 
   return '<img' + (id ? ' id="' + id + '"' : '') + ' src="' + IMG.b + '' + name + '.png" width="' + w + '" height="' + h + '" style="left:' + x + 'px;top:' + y + 'px">';
 }
 
+// ---------------- app PNGs: decoded before first use ----------------
+// An overlay built on its first open (player info, settings, pickers, toasts) drew its TEXT first and
+// its PNG background a moment later (the PNG was fetched + decoded only then): a see-through panel for
+// a frame. The backgrounds are loaded once at boot by detached Images (paint nothing) and kept
+// referenced, so the first open paints the panel in one go.
+const UI_PNGS = ['panel', 'panel-tall', 'panel-short', 'toast', 'toast-e', 'ov-osd-bot', 'knob', 'bubble', 'row-f', 'srow-f', 'obtn', 'obtn-f', 'i-check-d', 'i-check-l'];
+const KEEP: HTMLImageElement[] = [];
+
+export function preloadUiPngs(): void {
+  if (KEEP.length) return;
+  for (let i = 0; i < UI_PNGS.length; i++) {
+    try {
+      const im = new Image();
+      im.src = IMG.b + UI_PNGS[i] + '.png';
+      KEEP.push(im);
+    } catch (e) {
+      /* no Image: nothing to warm */
+    }
+  }
+}
+
+/**
+ * warm Maple's cache with an image a screen will show soon (prefetch: details poster / logo): a
+ * detached Image (paints nothing), released once loaded (or after 5 s); 2 at a time, newest wins
+ */
+const WARM: { im: HTMLImageElement | null; t0: number; timer: ReturnType<typeof setTimeout> | null }[] = [];
+let warmNext = 0;
+export function warmImage(url: string): void {
+  if (!url) return;
+  if (!WARM.length) for (let i = 0; i < 2; i++) WARM.push({ im: null, t0: 0, timer: null });
+  const w = WARM[warmNext];
+  warmNext = (warmNext + 1) % WARM.length;
+  try {
+    if (!w.im) w.im = new Image();
+    if (w.timer) clearTimeout(w.timer);
+    w.im.src = url;
+    w.t0 = new Date().getTime();
+    const poll = function (): void {
+      const im = w.im;
+      if (!im) return;
+      if (!im.complete && new Date().getTime() - w.t0 < 5000) {
+        w.timer = setTimeout(poll, 200);
+        return;
+      }
+      w.timer = null;
+      im.src = '';
+    };
+    w.timer = setTimeout(poll, 200);
+  } catch (e) {
+    /* no Image */
+  }
+}
+
 // ---------------- server images: load queue ----------------
-// Server images are emitted WITHOUT src and loaded by a queue: at most IMG_MAX at a time (Maple's
-// memory / decoder budget), newest page first (entries whose element vanished are skipped).
-// Maple 5.1 does not reliably fire onload (and fires onerror for good images), so nothing is ever
-// hidden and completion is detected by polling img.complete (bounded per image).
+// Server images are emitted as an EMPTY fixed-size box (div.si) and loaded by a queue: at most IMG_MAX
+// at a time (Maple's memory / decoder budget); entries whose box vanished are skipped. Each image is
+// fetched by a detached `new Image()` (paints nothing) and, once complete, becomes the box's CSS
+// background (from Maple's cache: no second request). Why not <img> (emulated Maple, research-img.mjs):
+// an <img> without width/height that gets its src later is repainted from the SCREEN ORIGIN to the
+// image's corner (a new box is invalidated at its parent-relative coordinates as if they were screen
+// coordinates): every card image load / release on Home repainted 0,0 - 472x540 and more (1.2-2.6 Mpx per
+// row change, ~2-4 s on the TV). A background on a fixed box repaints just the box, the image stays at
+// its natural size (no scaling) and is cropped by the box (Jellyfin's fillWidth/fillHeight answer can be
+// a few px bigger). Maple 5.1 does not reliably fire onload (and fires onerror for good images), so
+// completion is detected by polling Image.complete (bounded per image).
 const IMG_MAX = 3;
 const IMG_TIMEOUT_MS = 8000;
+interface IqActive {
+  id: string;
+  url: string;
+  im: HTMLImageElement;
+  t0: number;
+}
 const IQ = {
   n: 0,
   pending: [] as { id: string; url: string }[],
-  active: [] as { id: string; el: HTMLImageElement; t0: number }[],
+  active: [] as IqActive[],
   timer: 0 as unknown as ReturnType<typeof setTimeout>,
   armed: false,
   loaded: 0,
@@ -46,26 +112,46 @@ function iqArm(ms: number): void {
   IQ.timer = setTimeout(iqTick, ms);
 }
 
+/** url() value for CSS (no quotes: escape what would end it) */
+function cssUrl(u: string): string {
+  return 'url(' + u.replace(/[()'" ]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + ')';
+}
+
+function iqDrop(a: IqActive): void {
+  a.im.onload = null;
+  a.im.onerror = null;
+  a.im.src = '';
+}
+
 function iqTick(): void {
   IQ.armed = false;
   const now = new Date().getTime();
-  const keep: typeof IQ.active = [];
+  const keep: IqActive[] = [];
   for (let i = 0; i < IQ.active.length; i++) {
     const a = IQ.active[i];
-    if (document.getElementById(a.id) !== a.el) continue; // removed
-    if (a.el.complete) IQ.loaded++;
-    else if (now - a.t0 > IMG_TIMEOUT_MS) IQ.timeouts++;
-    else keep.push(a);
+    const el = document.getElementById(a.id);
+    if (!el) {
+      iqDrop(a); // the page is gone: stop the download
+      continue;
+    }
+    if (a.im.complete) {
+      IQ.loaded++;
+      el.style.backgroundImage = cssUrl(a.url);
+      iqDrop(a); // the box holds it now (the cached copy: no second request)
+    } else if (now - a.t0 > IMG_TIMEOUT_MS) {
+      IQ.timeouts++;
+      iqDrop(a);
+    } else keep.push(a);
   }
   IQ.active = keep;
   while (IQ.active.length < IMG_MAX && IQ.pending.length) {
     const p = IQ.pending.shift() as { id: string; url: string };
-    const el = document.getElementById(p.id) as HTMLImageElement | null;
-    if (!el) continue;
-    el.onload = iqKick;
-    el.onerror = iqKick;
-    el.src = p.url;
-    IQ.active.push({ id: p.id, el: el, t0: now });
+    if (!document.getElementById(p.id)) continue;
+    const im = new Image();
+    im.onload = iqKick;
+    im.onerror = iqKick;
+    im.src = p.url;
+    IQ.active.push({ id: p.id, url: p.url, im: im, t0: now });
   }
   if (IQ.active.length || IQ.pending.length) iqArm(250);
 }
@@ -77,32 +163,31 @@ function iqKick(): void {
 }
 
 /**
- * server image at its NATURAL size (never scaled: requested at the drawn size; a slightly bigger
- * answer, e.g. 209x117 for 208x117, is cropped by the parent's overflow:hidden), loaded by the queue
+ * server image in a fixed w x h box at (x, y): drawn at its NATURAL size (requested at the box size),
+ * from the box's top left (cls 'sib': bottom left, e.g. logos smaller than their box), cropped by the
+ * box; loaded by the queue
  */
-export function photo(url: string, x: number, y: number): string {
+export function photo(url: string, x: number, y: number, w: number, h: number, cls?: string): string {
   if (!url) return '';
   const id = 'si' + ++IQ.n;
   IQ.pending.push({ id: id, url: url });
   iqArm(0);
-  return '<img id="' + id + '" class="si" style="left:' + x + 'px;top:' + y + 'px">';
+  return '<div id="' + id + '" class="si' + (cls ? ' ' + cls : '') + '" style="' + px(x, y, w, h) + '"></div>';
 }
 
-/** before replacing a container: stop/free its server images (src='' releases the decoded image) */
+/** before replacing a container: drop its server images (the boxes' backgrounds) */
 export function releaseImages(e: HTMLElement | null): void {
   if (!e) return;
-  let imgs: { length: number; [i: number]: HTMLImageElement };
+  let boxes: { length: number; [i: number]: HTMLElement };
   try {
-    imgs = e.getElementsByTagName('img');
+    boxes = e.getElementsByTagName('div');
   } catch (err) {
     return;
   }
-  for (let i = 0; i < imgs.length; i++) {
-    const im = imgs[i];
-    if (im && im.className === 'si' && im.getAttribute('src')) {
-      im.onload = null;
-      im.onerror = null;
-      im.src = '';
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (b && b.id && b.id.indexOf('si') === 0 && b.style.backgroundImage) {
+      b.style.backgroundImage = '';
       IQ.released++;
     }
   }
@@ -142,6 +227,30 @@ export function mk(parent: HTMLElement, id: string, cls: string, x: number, y: n
   st.height = h + 'px';
   parent.appendChild(d);
   return d;
+}
+
+/**
+ * a container's skeleton, built ONCE (screen roots, overlays, plugin holders): nested markup is fine
+ * here (it is not rebuilt per key); per-key changes then go to its existing elements
+ */
+export function buildOnce(e: HTMLElement | null, html: string): void {
+  if (!e) return;
+  (e as Cached).jcH = html;
+  e.innerHTML = html;
+}
+
+/**
+ * src of a FIXED-SIZE <img> (width + height attributes: asset()): only its box repaints. (An <img>
+ * without them repaints from the screen origin; server images go through photo().)
+ */
+export function setImg(e: HTMLElement | null, url: string): void {
+  if (!e) return;
+  if (!url) {
+    // release the decoded image
+    if (e.getAttribute('src')) (e as HTMLImageElement).src = '';
+    return;
+  }
+  if (e.getAttribute('src') !== url) e.setAttribute('src', url);
 }
 
 /** innerHTML only when it differs from what this code set last time */
@@ -196,11 +305,40 @@ export function move(e: HTMLElement | null, x: number, y: number, w?: number, h?
   if (h !== undefined) st.height = h + 'px';
 }
 
-/** progress bar (track + accent fill) as HTML, solid colours only */
+/** progress bar (track + accent fill) as HTML, solid colours only; two siblings (flat, see flatHtml) */
 export function bar(x: number, y: number, w: number, h: number, frac: number): string {
   const f = Math.max(0, Math.min(1, frac));
   const fw = Math.round(w * f);
-  return div('trk', x, y, w, h, fw > 0 ? div('fill', 0, 0, fw, h, '') : '');
+  return div('trk', x, y, w, h, '') + (fw > 0 ? div('fill', x, y, fw, h, '') : '');
+}
+
+// ---------------- flat regions ----------------
+// Maple 5.1 invalidates a NEWLY inserted box at its parent-relative coordinates as if they were screen
+// coordinates, plus the container's own box (tvemu/research-img*.mjs). An innerHTML rebuild of the Home
+// strip (0,256 960x284) therefore repainted from y = the cards' relative top, and every nested child at
+// (0,0) of its card (image, mask, badge) or inline text (<br>, <span>) pulled the box to the screen origin:
+// 0,0 960x540 per row change. A FLAT REGION avoids both: a 0x0 anchor at the region's bottom-right corner
+// (overflow visible) whose children are all direct children at negative offsets. Their relative boxes then
+// lie off screen (ignored) and the anchor adds only that corner point: a rebuild repaints the bounding box
+// of the old + new children (+ the corner), measured 0,256 960x284 for a Home strip instead of full screen.
+// Rules for flat HTML: no nested elements (except none at all), no inline markup in text, every element's
+// style starts with "left:Npx;top:Npx" in region coordinates (div / line / asset / photo / bar do).
+
+/** the anchor of a flat region at (x, y, w, h) (its content: setFlat) */
+export function flatRegion(id: string, x: number, y: number, w: number, h: number, extra?: string): string {
+  return '<div id="' + id + '" style="left:' + (x + w) + 'px;top:' + (y + h) + 'px;width:0px;height:0px;overflow:visible' + (extra ? ';' + extra : '') + '"></div>';
+}
+
+/** region coordinates -> offsets from the anchor (the region's bottom-right corner) */
+export function flatHtml(html: string, w: number, h: number): string {
+  return html.replace(/left:(-?\d+)px;top:(-?\d+)px/g, function (_m: string, x: string, y: string) {
+    return 'left:' + (Number(x) - w) + 'px;top:' + (Number(y) - h) + 'px';
+  });
+}
+
+/** replace a flat region's content (html in region coordinates; frees old server images) */
+export function setFlat(e: HTMLElement | null, html: string, w: number, h: number): boolean {
+  return setPage(e, flatHtml(html, w, h));
 }
 
 /** colour key hint: coloured letter + label ("C Szukaj") */

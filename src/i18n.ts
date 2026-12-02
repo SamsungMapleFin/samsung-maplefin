@@ -81,6 +81,7 @@ export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => v
     (sc as unknown as { onerror: () => void }).onerror = function () {
       finish(false);
     };
+    // eslint-disable-next-line no-restricted-syntax -- a <script> element, not an image
     sc.src = baseDir + 'i18n/' + lang + '.js';
     document.getElementsByTagName('head')[0].appendChild(sc);
   } catch (e) {

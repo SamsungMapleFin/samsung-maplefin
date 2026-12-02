@@ -20,6 +20,8 @@ const SET_Y = 162;
 const PANEL_H = 530;
 
 const I = { open: false, made: false, root: null as HTMLElement | null, prev: null as HTMLElement | null, idx: 0, first: 0, logoutArmed: 0, uiGen: -1, sec: '' };
+/** per visible row: name + whether it has a value (setRow rebuilds a row only when this changes) */
+let SHAPE: { [j: number]: string } = {};
 
 /** the settings, grouped: the first page lists the sections, OK opens one, RETURN goes back */
 const SECTIONS: { [id: string]: string[] } = {
@@ -167,20 +169,38 @@ function isSubLook(id: string): boolean {
 const SUBMENU: { [id: string]: number } = { segments: 1, server: 1, logs: 1 };
 
 /** "Name: value" -> name on the left, value on the right (a "›" for sections and sub-menus) */
-function rowInner(j: number): string {
+function rowParts(j: number): [string, string] {
   const id = ITEMS[j];
   const l = label(id);
   const c = l.indexOf(': ');
-  const name = c > 0 ? l.substring(0, c) : l;
-  const value = c > 0 ? l.substring(c + 2) : SECTIONS[id] || SUBMENU[id] ? '\u203a' : '';
+  return [c > 0 ? l.substring(0, c) : l, c > 0 ? l.substring(c + 2) : SECTIONS[id] || SUBMENU[id] ? '\u203a' : ''];
+}
+
+function rowShape(j: number): string {
+  const p = rowParts(j);
+  return p[0] + '|' + (p[1] ? 1 : 0);
+}
+
+function rowInner(j: number): string {
+  const p = rowParts(j);
+  const name = p[0];
+  const value = p[1];
   return '<div class="t" style="left:16px;top:0px;width:' + (value ? 300 : 530) + 'px;height:36px">' + esc(name) + '</div>' +
-    (value ? '<div class="t r' + (j === I.idx ? '' : ' c2') + '" style="left:322px;top:0px;width:222px;height:36px">' + esc(value) + '</div>' : '');
+    // the value's colour follows focus by a class swap (valueClass): a rebuilt row inner is invalidated
+    // from the screen origin (dom.ts flat regions), a class change only repaints the box
+    (value ? '<div id="infv' + j + '" class="' + valueClass(j) + '" style="left:322px;top:0px;width:222px;height:36px">' + esc(value) + '</div>' : '');
+}
+
+function valueClass(j: number): string {
+  return j === I.idx ? 't r' : 't r c2';
 }
 
 /** the visible window of setting rows (+ "n / total", arrows when there is more) */
 function renderRows(): void {
   let h = '';
+  SHAPE = {};
   for (let j = I.first; j < Math.min(ITEMS.length, I.first + VISIBLE); j++) {
+    SHAPE[j] = rowShape(j);
     h += '<div id="inf' + j + '" class="' + (j === I.idx ? 'srowf' : 'srow') + '" style="left:0px;top:' + (j - I.first) * 36 + 'px;width:560px;height:36px">' +
       rowInner(j) + '</div>';
   }
@@ -192,6 +212,18 @@ function renderRows(): void {
 function setRow(j: number): void {
   const el = byId('inf' + j);
   setClass(el, j === I.idx ? 'srowf' : 'srow');
+  // same name, value or not: only the value's text + colour (text in an existing box repaints that
+  // box; a new row inner is invalidated from the screen origin, dom.ts flat regions)
+  const shape = rowShape(j);
+  if (SHAPE[j] === shape) {
+    const v = byId('infv' + j);
+    if (v) {
+      setHtml(v, esc(rowParts(j)[1]));
+      setClass(v, valueClass(j));
+    }
+    return;
+  }
+  SHAPE[j] = shape;
   setHtml(el, rowInner(j));
 }
 

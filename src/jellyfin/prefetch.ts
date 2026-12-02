@@ -6,6 +6,7 @@
 import { log } from '../debug';
 import { request } from '../net';
 import { type Item, type ItemsResult, api, backdropUrl, logoUrl, posterUrl } from './api';
+import { warmImage } from '../ui/dom';
 
 const MAX = 10;
 const REST_MS = 600;
@@ -24,9 +25,6 @@ const PF = {
   gen: 0,
   busy: false,
   queued: null as Item | null,
-  img: null as HTMLImageElement | null,
-  imgTimer: 0 as unknown as ReturnType<typeof setTimeout>,
-  imgT0: 0,
 };
 
 function now(): number {
@@ -189,34 +187,14 @@ function run(it: Item): void {
 
 /**
  * images Details will show: the backdrop (ImageViewer fetches it itself -> only warm the server's
- * resize cache with a plain XHR, no decode), the logo (hidden Image, src released after load) and
- * the poster for the no-backdrop layout (XHR)
+ * resize cache with a plain XHR, no decode), the logo and the poster for the no-backdrop layout
+ * (detached Images, dom.ts warmImage: in Maple's cache when Details shows them, no JS string copy)
  */
 function warmImages(it: Item): void {
   const bd = backdropUrl(it, 960, 540);
   if (bd) request('GET', bd, {}, null, 15000).then(undefined, () => {});
   const pu = it.Type === 'Episode' ? '' : posterUrl(it, 180, 270);
-  if (pu) request('GET', pu, {}, null, 15000).then(undefined, () => {});
+  if (pu) warmImage(pu);
   const lu = logoUrl(it, 420, it.Type === 'Episode' ? 56 : it.Type === 'Series' ? 84 : 104);
-  if (!lu) return;
-  try {
-    if (!PF.img) PF.img = new Image();
-    clearTimeout(PF.imgTimer);
-    PF.img.src = lu;
-    PF.imgT0 = now();
-    PF.imgTimer = setTimeout(releaseImg, 200);
-  } catch (e) {
-    /* ignore */
-  }
-}
-
-/** poll complete (Maple's onload is unreliable), then drop the decoded image */
-function releaseImg(): void {
-  const im = PF.img;
-  if (!im) return;
-  if (!im.complete && now() - PF.imgT0 < 5000) {
-    PF.imgTimer = setTimeout(releaseImg, 200);
-    return;
-  }
-  im.src = '';
+  if (lu) warmImage(lu);
 }

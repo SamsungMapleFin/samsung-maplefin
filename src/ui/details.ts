@@ -16,7 +16,7 @@ import { type TrackSel, chooseTracks, find, saveChoice, shortLabel, streamsOf } 
 import type { Key } from '../platform/types';
 import { fmtRuntime, fmtTime, ticksToSec } from '../util';
 import { type CardSize, SMALL, THUMB, episodeCode } from './cards';
-import { asset, bar, byId, disp, div, esc, line, move, photo, setClass, setHtml, setPage } from './dom';
+import { asset, bar, buildOnce, byId, disp, div, esc, flatRegion, line, move, photo, setClass, setFlat, setHtml, setImg, setPage } from './dom';
 import { counterHide, counterShow, ringBox, ringHide, ringShow } from './focusring';
 import { textWidth } from './fontmetrics';
 import { stripHtml } from './rows';
@@ -96,20 +96,19 @@ function ensureRoot(): void {
   if (D.root && D.uiGen === uiGen()) return;
   D.uiGen = uiGen();
   const r = screenRoot('details');
-  r.innerHTML =
-    '<div id="d-hero" style="left:32px;top:64px;width:640px;height:' + HERO_H + 'px;overflow:hidden"></div>' +
-    '<div id="d-poster" style="left:748px;top:76px;width:180px;height:270px"></div>' +
+  buildOnce(r, '<div id="d-hero" style="left:32px;top:64px;width:640px;height:' + HERO_H + 'px;overflow:hidden"></div>' +
+    flatRegion('d-poster', 748, 76, 180, 270) +
     '<div id="d-msg" class="t s22 c2" style="left:32px;top:120px;width:700px;height:30px"></div>' +
     // movie / episode
     '<div id="d-btns" style="left:0px;top:' + BTN_Y + 'px;width:960px;height:44px"></div>' +
     '<div id="d-trks" style="left:0px;top:' + TRK_Y + 'px;width:960px;height:44px"></div>' +
     '<div id="d-prog" style="left:32px;top:460px;width:600px;height:24px"></div>' +
     '<div id="d-hint" class="t s13 c3" style="left:32px;top:500px;width:896px;height:18px"></div>' +
-    '<div id="d-more" style="left:0px;top:' + MORE_Y + 'px;width:960px;height:' + (540 - MORE_Y) + 'px;display:none"></div>' +
+    flatRegion('d-more', 0, MORE_Y, 960, 540 - MORE_Y, 'display:none') +
     '<div id="d-sbtns" style="left:0px;top:' + SBTN_Y + 'px;width:960px;height:44px"></div>' +
     // series
     '<div id="d-tabs" style="left:0px;top:' + TAB_Y + 'px;width:960px;height:40px"></div>' +
-    '<div id="d-list" style="left:0px;top:' + LIST_Y + 'px;width:960px;height:' + (540 - LIST_Y) + 'px"></div>';
+    flatRegion('d-list', 0, LIST_Y, 960, 540 - LIST_Y));
   D.root = r;
 }
 
@@ -133,7 +132,7 @@ function setBtnFocus(prefix: string, g: Grid<Btn>, i: number, f: boolean): void 
   if (!b) return;
   setClass(byId(prefix + i), f ? 'btnf' : 'btn');
   const im = byId(prefix + 'i' + i) as HTMLImageElement | null;
-  if (im) im.setAttribute('src', IMG.b + 'i-' + b.icon + '-' + (f ? 'd' : 'l') + '.png');
+  setImg(im, IMG.b + 'i-' + b.icon + '-' + (f ? 'd' : 'l') + '.png');
 }
 
 function renderButtons(): void {
@@ -186,15 +185,16 @@ function refreshTab(i: number): void {
 function episodeRow(e: Item, y: number): string {
   const ud = e.UserData || {};
   const tu = e.ImageTags && e.ImageTags.Primary ? imageUrl(e.Id, 'Primary', EP_IMG.w, EP_IMG.h, e.ImageTags.Primary) : '';
-  let img = photo(tu, 0, 0) + asset('m-e', 0, 0, EP_IMG.w, EP_IMG.h);
-  if (!ud.Played && ud.PlayedPercentage && ud.PlayedPercentage > 0) img += bar(6, EP_IMG.h - 9, EP_IMG.w - 12, 4, ud.PlayedPercentage / 100);
+  // flat (siblings only, dom.ts flatHtml): image box, corner mask, progress bar
+  let img = (tu ? photo(tu, 32, y, EP_IMG.w, EP_IMG.h, 'ph') : div('ph', 32, y, EP_IMG.w, EP_IMG.h, '')) + asset('m-e', 32, y, EP_IMG.w, EP_IMG.h);
+  if (!ud.Played && ud.PlayedPercentage && ud.PlayedPercentage > 0) img += bar(32 + 6, y + EP_IMG.h - 9, EP_IMG.w - 12, 4, ud.PlayedPercentage / 100);
   const meta: string[] = [];
   const rt = fmtRuntime(e.RunTimeTicks);
   if (rt) meta.push(rt);
   if (ud.Played) meta.push(t('watched'));
   else if (ud.PlaybackPositionTicks) meta.push(t('resumeAt', fmtTime(ticksToSec(ud.PlaybackPositionTicks))));
   return (
-    div('ph', 32, y, EP_IMG.w, EP_IMG.h, img, 'overflow:hidden') +
+    img +
     line('s17 b c1', 160, y + 10, 680, 22, (e.IndexNumber !== undefined ? e.IndexNumber + '. ' : '') + e.Name) +
     line('s13 c2', 160, y + 36, 680, 18, meta.join('   •   ')) +
     (ud.Played ? asset('i-check-l', 32 + EP_W - 44, y + 22, 20, 20) : '')
@@ -205,7 +205,7 @@ function renderList(): void {
   const g = D.episodes;
   D.epFirst = g.first;
   if (!g.total) {
-    setPage(byId('d-list'), div('s15 c2', 32, 12, 600, 20, D.epsLoading ? '\u2026' : D.shownSeason ? esc(t('nothingHere')) : ''));
+    setFlat(byId('d-list'), div('s15 c2', 32, 12, 600, 20, D.epsLoading ? '\u2026' : D.shownSeason ? esc(t('nothingHere')) : ''), 960, 540 - LIST_Y);
     return;
   }
   const t0 = new Date().getTime();
@@ -213,7 +213,7 @@ function renderList(): void {
   let h = '';
   for (let i = r[0]; i < r[1]; i++) h += episodeRow(g.items[i]!, 2 + (i - r[0]) * EP_STEP);
   if (g.total > 3) h += line('r s12 c3', 760, 2 + 3 * EP_STEP - 4, 168, 16, Math.floor(g.first / 3) + 1 + ' / ' + Math.ceil(g.total / 3));
-  setPage(byId('d-list'), h);
+  setFlat(byId('d-list'), h, 960, 540 - LIST_Y);
   perfMark('details episode page', t0);
 }
 
@@ -463,7 +463,7 @@ function showItem(it: Item): void {
   // no hardware backdrop: the poster on the right (static per item)
   // (not for a series: its season tabs and episode rows run under the poster's place)
   const pu = backdropOnPlane() || it.Type === 'Episode' || series ? '' : posterUrl(it, 180, 270);
-  setPage(byId('d-poster'), pu ? div('ph', 0, 0, 180, 270, photo(pu, 0, 0) + asset('m-poster-l', 0, 0, 180, 270)) : '');
+  setFlat(byId('d-poster'), pu ? photo(pu, 0, 0, 180, 270, 'ph') + asset('m-poster-l', 0, 0, 180, 270) : '', 180, 270);
   perfMark('details hero', t0);
   disp(byId('d-btns'), !series);
   disp(byId('d-trks'), !series);
@@ -502,7 +502,7 @@ function load(id: string): void {
   clearTimeout(D.moreTimer);
   const age = cacheAge(itemKey(id));
   const t0 = new Date().getTime();
-  cachedApi.item(id).then((it) => {
+  const ready = function (it: Item): void {
     if (gen !== D.gen) return;
     if (age >= 0) log('details', 'details from cache (age ' + Math.round(age / 1000) + ' s) in ' + (new Date().getTime() - t0) + ' ms');
     if (age > FRESH_MS) refreshInBackground(id, gen);
@@ -535,7 +535,11 @@ function load(id: string): void {
       }
     }
     updateFocus();
-  }, fail('details'));
+  };
+  // prefetched (focus rested on the card): the whole screen in THIS task = one repaint (through the
+  // promise it was two: the empty screen, then the content a task later, each ~a full screen)
+  if (peek) ready(peek);
+  else cachedApi.item(id).then(ready, fail('details'));
 }
 
 // ---------------- next episode countdown ----------------
@@ -665,7 +669,7 @@ function showMorePage(on: boolean): void {
 function renderMore(): void {
   const r = D.more[D.moreCur];
   if (!r) {
-    setPage(byId('d-more'), div('t s15 c2', 32, 8, 600, 20, '\u2026'));
+    setFlat(byId('d-more'), div('t s15 c2', 32, 8, 600, 20, '\u2026'), 960, 540 - MORE_Y);
     return;
   }
   const n = D.more[D.moreCur + 1];
@@ -674,7 +678,7 @@ function renderMore(): void {
   D.moreKey = key;
   // every "more" row has 2 caption lines (cast: name + role, the rest: title + year / time)
   const geom = { x0: 32, cardsY: MORE_CARDS_Y, height: 540 - MORE_Y };
-  setPage(byId('d-more'), stripHtml({ title: r.title, size: r.size, grid: r.grid, lines: 2 }, n ? { title: n.title, size: n.size, grid: n.grid, lines: 2 } : null, geom));
+  setFlat(byId('d-more'), stripHtml({ title: r.title, size: r.size, grid: r.grid, lines: 2 }, n ? { title: n.title, size: n.size, grid: n.grid, lines: 2 } : null, geom), 960, 540 - MORE_Y);
 }
 
 function moreKey(k: Key, it: Item): boolean {

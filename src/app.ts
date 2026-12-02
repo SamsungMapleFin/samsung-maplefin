@@ -6,7 +6,7 @@ import { t } from './i18n';
 import { config, IMG } from './config';
 import { crumb, log } from './debug';
 import type { Key, Platform } from './platform/types';
-import { asset, byId, disp, esc, mk, setHtml, setText, vis } from './ui/dom';
+import { asset, buildOnce, byId, disp, esc, mk, preloadUiPngs, setHtml, setImg, setText, vis } from './ui/dom';
 
 export interface Screen {
   name: string;
@@ -196,9 +196,9 @@ function tickClock(): void {
 
 /** page skeleton inside #app (created once) */
 export function buildChrome(): void {
+  preloadUiPngs();
   const root = byId('app')!;
-  root.innerHTML =
-    // solid page colour (hidden while the ImageViewer / video plane must show through)
+  buildOnce(root, // solid page colour (hidden while the ImageViewer / video plane must show through)
     '<div id="base" class="bg" style="left:0px;top:0px;width:960px;height:540px;z-index:0"></div>' +
     // backdrop overlay (left + bottom fade, top shade), only over the hardware backdrop
     '<img id="ov" src="' + IMG.b + 'ov-full.png" width="960" height="540" style="left:0px;top:0px;z-index:1;visibility:hidden">' +
@@ -211,7 +211,7 @@ export function buildChrome(): void {
     '</div>' +
     '<div id="toast" style="left:180px;top:466px;width:600px;height:52px;z-index:40;visibility:hidden">' +
     asset('toast', 0, 0, 600, 52, 'toast-bg') +
-    '<div id="toast-msg" class="t c s16 c1" style="left:24px;top:16px;width:552px;height:20px"></div></div>';
+    '<div id="toast-msg" class="t c s16 c1" style="left:24px;top:16px;width:552px;height:20px"></div></div>');
   app.clockMin = -1;
   tickClock();
   clearInterval(app.clockTimer);
@@ -233,7 +233,7 @@ function updateBase(s: Screen | null): void {
 export function toast(msg: string, kind?: 'error' | 'info', ms?: number): void {
   const bg = byId('toast-bg') as HTMLImageElement | null;
   const want = IMG.b + '' + (kind === 'error' ? 'toast-e' : 'toast') + '.png';
-  if (bg && bg.getAttribute('src') !== want) bg.setAttribute('src', want);
+  setImg(bg, want);
   setText(byId('toast-msg'), msg);
   vis(byId('toast'), true);
   clearTimeout(app.toastTimer);

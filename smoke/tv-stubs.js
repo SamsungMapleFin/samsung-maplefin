@@ -11,8 +11,23 @@ var __ime = null;
 location.search = '?lang=pl&country=PL';     // last IMEShell instance (stub)
 var __ivCalls = [];
 
+// DOM work counters (deterministic repaint-cost proxy, smoke/scenario.js "DOM budget"): innerHTML writes
+// (markup = with a tag), created elements, img src changes, style writes, detached Image loads
+var __dom = { html: 0, markup: 0, create: 0, src: 0, style: 0, preload: 0 };
+var __STYLE_PROPS = ['left', 'top', 'width', 'height', 'visibility', 'display', 'backgroundImage'];
+function __style() {
+  var st = { _v: {} };
+  for (var i = 0; i < __STYLE_PROPS.length; i++) (function (k) {
+    st.__defineSetter__(k, function (v) { __dom.style++; st._v[k] = v; });
+    st.__defineGetter__(k, function () { return st._v[k] === undefined ? '' : st._v[k]; });
+  })(__STYLE_PROPS[i]);
+  return st;
+}
+function __domSnap() { var o = {}; for (var k in __dom) o[k] = __dom[k]; return o; }
+function __domDelta(a) { var o = {}; for (var k in __dom) o[k] = __dom[k] - a[k]; return o; }
+
 function __el(tag, id) {
-  var e = { tagName: tag, id: id || '', style: {}, className: '', childNodes: [], firstChild: null, offsetWidth: 10, offsetHeight: 10, _html: '', _attr: {}, parentNode: null };
+  var e = { tagName: tag, id: id || '', style: __style(), className: '', childNodes: [], firstChild: null, offsetWidth: 10, offsetHeight: 10, _html: '', _attr: {}, parentNode: null };
   e.appendChild = function (c) {
     e.childNodes.push(c); e.firstChild = e.childNodes[0]; c.parentNode = e; if (c.id) __els[c.id] = c;
     if (c.tagName === 'script' && c.src && c.src.indexOf('ime2.js') >= 0) setTimeout(function () { __defineIme(); if (c.onload) c.onload(); }, 1);
@@ -24,10 +39,12 @@ function __el(tag, id) {
   e.focus = function () { __calls.push('focus ' + e.id); };
   e.blur = function () {};
   e.getAttribute = function (k) { return e._attr[k] === undefined ? null : e._attr[k]; };
-  e.setAttribute = function (k, v) { e._attr[k] = String(v); };
+  e.setAttribute = function (k, v) { if (k === 'src') { __dom.src++; if (tag === 'img') { e._src = String(v); e.complete = !!v; } } e._attr[k] = String(v); };
   e.removeAttribute = function (k) { delete e._attr[k]; };
   e.getElementsByTagName = function () { return []; };
   e.__defineSetter__('innerHTML', function (h) {
+    __dom.html++;
+    if (String(h).indexOf('<') >= 0) __dom.markup++;
     e._html = String(h);
     e.childNodes = [];
     // register every id="..." as an element (keeps its src attribute), plugin objects get their API
@@ -44,7 +61,7 @@ function __el(tag, id) {
   e.__defineGetter__('innerHTML', function () { return e._html; });
   if (tag === 'img') {
     // images "load" instantly (complete = true once src is set; onload is not fired, like Maple)
-    e.__defineSetter__('src', function (v) { e._src = v; e.complete = !!v; });
+    e.__defineSetter__('src', function (v) { __dom.src++; e._src = v; e._attr.src = v === undefined ? undefined : String(v); e.complete = !!v; });
     e.__defineGetter__('src', function () { return e._src; });
   }
   if (id) __els[id] = e;
@@ -85,11 +102,13 @@ function Image() {
   this.width = 0; this.height = 0; this._attr = {};
   this.setAttribute = function (k, v) { self._attr[k] = v; };
   this.getAttribute = function (k) { return self._attr[k] === undefined ? null : self._attr[k]; };
+  this.__defineSetter__('src', function (v) { if (v) __dom.preload++; self._src = v; self.complete = !!v; });
+  this.__defineGetter__('src', function () { return self._src; });
 }
 
 var __head = __el('head', 'head');
 document.getElementById = function (id) { return __els[id] || null; };
-document.createElement = function (tag) { return __el(tag, ''); };
+document.createElement = function (tag) { __dom.create++; return __el(tag, ''); };
 document.getElementsByTagName = function (t) { if (t === 'head') return [__head]; var n = 0; for (var k in __els) n++; return { length: n }; };
 document.body = __el('body', 'body');
 __el('div', 'app');

@@ -62,7 +62,8 @@ check(top() === 'home', 'quick connect login -> home (screen=' + top() + ')');
 check(__files['SamsungMapleFin/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
 check(__http.join('\n').indexOf('/UserViews?userId=u1') >= 0, 'views requested with userId');
 var rowHtml = __html('h-rows');
-function srcs() { var o = []; for (var k in __els) if (__els[k]._src && k.indexOf('si') === 0) o.push(__els[k]._src); return o.join(' | '); }
+// server images: the queue loads them into the boxes' backgrounds (dom.ts photo)
+function srcs() { var o = []; for (var k in __els) if (k.indexOf('si') === 0 && (__els[k]._src || __els[k].style.backgroundImage)) o.push(__els[k]._src || __els[k].style.backgroundImage); return o.join(' | '); }
 check(srcs().indexOf('fillWidth=208&fillHeight=117') >= 0 && rowHtml.indexOf('img/m-t.png') >= 0, 'home row: resume card image (queued load) at its drawn size + corner mask: ' + srcs().substring(0, 160));
 check(rowHtml.indexOf('Kontynuuj odtwarzanie') >= 0, 'home row title (jellyfin-web pl: HeaderContinueWatching)');
 check(rowHtml.indexOf('canvas') < 0 && !__els['cv-bg'], 'no canvas anywhere');
@@ -492,6 +493,34 @@ __drain();
 check(__http.join('\n').indexOf('/Shows/NextUp?userId=u1') >= 0 && __html('h-rows').indexOf('Do obejrzenia') >= 0, 'home: "Do obejrzenia" (Next Up) row after "continue watching": ' + __html('h-rows').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').substring(0, 80));
 check(__http.join('\n').indexOf('filters=IsFavorite') >= 0, 'home: favourites row requested');
 
+// home: back from details after "continue watching" reordered (the server sorts by last played):
+// the focus follows the ITEM (m1, now first), the hero + backdrop with it
+var __e1 = '{"Id":"e1","Name":"Odcinek 1","Type":"Episode","SeriesName":"Serial","SeriesId":"s1","IndexNumber":1,"ParentIndexNumber":1,"ImageTags":{"Primary":"t"},"ParentBackdropItemId":"s1","ParentBackdropImageTags":["bt"]}';
+var __m1 = '{"Id":"m1","Name":"Film","Type":"Movie","ImageTags":{"Primary":"p"},"BackdropImageTags":["b"],"UserData":{"PlaybackPositionTicks":3300000000}}';
+var __gap2 = SamsungMapleFin.config.ivMinGapMs, __quiet2 = SamsungMapleFin.config.ivKeyQuietMs;
+SamsungMapleFin.config.ivMinGapMs = 0; SamsungMapleFin.config.ivKeyQuietMs = 0;
+__routeFirst(/GET .*\/UserItems\/Resume/, '{"Items":[' + __e1 + ',' + __m1 + '],"TotalRecordCount":2}');
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'home' });
+__drain();
+key(RIGHT); __drain();
+check(desc().indexOf('item=m1') >= 0 && __html('h-hero').indexOf('Film') >= 0, 'home: hero follows the rested focus (m1): ' + desc());
+key(ENTER); __drain();
+check(top() === 'details', 'continue watching card -> details');
+__routeFirst(/GET .*\/UserItems\/Resume/, '{"Items":[' + __m1 + ',' + __e1 + '],"TotalRecordCount":2}');
+__ivCalls = [];
+key(RETURN); __drain(); __drain();
+check(top() === 'home' && desc().indexOf('item=m1') >= 0 && __html('h-hero').indexOf('Film') >= 0,
+  'back home, continue watching reordered: the focus stays on the same film (m1, now first), the hero with it: ' + desc() + ' | ' + __html('h-hero').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').substring(0, 60));
+var __ivr = __ivCalls.join(',');
+check(__ivr.indexOf('/Items/s1/') < 0, 'back home: the backdrop stays the focused film\'s (m1), no switch to another card\'s (s1): ' + __ivr.replace(/http[^,]*Items/g, '').substring(0, 160));
+// the film left the row (watched to the end): the focus keeps its place
+key(ENTER); __drain();
+__routeFirst(/GET .*\/UserItems\/Resume/, '{"Items":[' + __e1 + '],"TotalRecordCount":2}');
+key(RETURN); __drain(); __drain();
+check(top() === 'home' && desc().indexOf('item=e1') >= 0 && __html('h-hero').indexOf('Odcinek 1') >= 0, 'back home, the film left continue watching: focus on the card in its place (e1), hero with it: ' + desc());
+for (var __r = __routes.length - 1; __r >= 0; __r--) if (String(__routes[__r][0]).indexOf('UserItems') >= 0 && __routes[__r][1].indexOf('"TotalRecordCount":2') >= 0) __routes.splice(__r, 1);
+SamsungMapleFin.config.ivMinGapMs = __gap2; SamsungMapleFin.config.ivKeyQuietMs = __quiet2;
+
 // details: watched / favourite toggles + the "more" page
 __routeFirst(/GET .*\/Items\/m5\?/, '{"Id":"m5","Name":"Film5","Type":"Movie","RunTimeTicks":72000000000,"ImageTags":{"Primary":"p"},"UserData":{"Played":false,"IsFavorite":false},' +
   '"MediaSources":[{"Id":"m5","MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol"}]}],' +
@@ -599,5 +628,50 @@ SamsungMapleFin.key({ keyCode: 88 });
 __drain();
 check(top() === 'details' && __vis('toast') === 'hidden' && __http.join('\n').indexOf('/Items/e6/PlaybackInfo') < 0, 'RETURN cancels the countdown: nothing plays');
 SamsungMapleFin.subs.settings.autoNext = false;
+
+// ---------------- DOM budget per key (deterministic layer of the repaint budget) ----------------
+// What Maple repaints follows from the DOM work a key causes (docs/PERFORMANCE.md "Quirks"): a new
+// markup string (innerHTML with tags) = new boxes, repainted generously; created elements and src
+// changes likewise. The emulator test (tvemu/tests.mjs "repaint-budget") measures the painted area;
+// this counts the work itself, without a clock: `sync` = in the key handler, `later` = the timers it
+// armed (hero rest, image queue, prefetch), run by __drain().
+function cost(code) {
+  var a = __domSnap();
+  SamsungMapleFin.key({ keyCode: code });
+  var sync = __domDelta(a);
+  var b = __domSnap();
+  __drain();
+  return { sync: sync, later: __domDelta(b) };
+}
+function fmtCost(c) { return 'sync markup ' + c.sync.markup + ' html ' + c.sync.html + ' create ' + c.sync.create + ' src ' + c.sync.src + ' style ' + c.sync.style + ' | later markup ' + c.later.markup + ' create ' + c.later.create + ' src ' + c.later.src + ' preload ' + c.later.preload; }
+function budget(what, c, maxSyncMarkup, maxLaterMarkup) {
+  check(c.sync.markup <= maxSyncMarkup && c.sync.create === 0 && c.sync.src <= 2 && c.later.markup <= maxLaterMarkup && c.later.create === 0, 'DOM budget: ' + what + ' (markup <= ' + maxSyncMarkup + ' / later <= ' + maxLaterMarkup + '): ' + fmtCost(c));
+}
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'home' });
+__drain(); __drain();
+check(top() === 'home' && __html('h-rows').length > 0, 'DOM budget: home with rows');
+// a card move: the focus ring + counter only (no markup); later: the hero (one block) after the rest
+budget('home RIGHT (card in the page)', cost(RIGHT), 0, 1);
+budget('home LEFT (card in the page)', cost(LEFT), 0, 1);
+// a row change: ONE region rebuild (the strip); later: the hero
+budget('home DOWN (row)', cost(DOWN), 1, 1);
+budget('home UP (row)', cost(UP), 1, 1);
+// header bar: class swaps only
+budget('home UP (header bar)', cost(UP), 0, 1);
+budget('header RIGHT', cost(RIGHT), 0, 0);
+budget('header LEFT', cost(LEFT), 0, 0);
+budget('header DOWN (rows)', cost(DOWN), 0, 1);
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'library:v1' });
+__drain(); __drain();
+budget('library RIGHT (card)', cost(RIGHT), 0, 0);
+budget('library LEFT (card)', cost(LEFT), 0, 0);
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m5' });
+__drain(); __drain();
+check(top() === 'details', 'DOM budget: details');
+// buttons: class + icon src swaps of two pills
+budget('details RIGHT (button)', cost(RIGHT), 0, 0);
+budget('details LEFT (button)', cost(LEFT), 0, 0);
+budget('details DOWN (second row)', cost(DOWN), 0, 0);
+budget('details UP (buttons)', cost(UP), 0, 0);
 
 if (__fail) print('FAILED ' + __fail); else print('OK');

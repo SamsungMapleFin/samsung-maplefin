@@ -10,7 +10,7 @@ import { errText, go, hideBackdrop, reportError, reset, screenRoot, setHeaderTit
 import { log } from '../debug';
 import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
-import { asset, byId, disp, div, esc, setClass, setHtml, setText } from './dom';
+import { asset, buildOnce, byId, disp, div, esc, setClass, setHtml, setText } from './dom';
 import { cancelEdit, editText } from './textinput';
 import { type PickItem, openPicker } from './picker';
 
@@ -53,8 +53,7 @@ function ensureRoot(): void {
   if (L.root && L.uiGen === uiGen()) return;
   L.uiGen = uiGen();
   const r = screenRoot('login');
-  r.innerHTML =
-    '<div id="lg-qc" style="left:0px;top:0px;width:960px;height:540px">' +
+  buildOnce(r, '<div id="lg-qc" style="left:0px;top:0px;width:960px;height:540px">' +
     asset('card', 160, 96, 640, 400) +
     '<div id="lg-title" class="t c s28 b c1" style="left:160px;top:118px;width:640px;height:34px"></div>' +
     '<div id="lg-server" class="t c s14 c2" style="left:160px;top:160px;width:640px;height:18px"></div>' +
@@ -74,7 +73,7 @@ function ensureRoot(): void {
     '<div id="lg-b2" class="btn" style="left:262px;top:334px;width:210px;height:44px">' + esc(t('signIn')) + '</div>' +
     '<div id="lg-b3" class="btn" style="left:488px;top:334px;width:210px;height:44px">' + esc(t('back')) + '</div>' +
     '<div id="lg-pstatus" class="t c s14 ca" style="left:140px;top:396px;width:680px;height:18px"></div>' +
-    '</div>';
+    '</div>');
   L.root = r;
 }
 

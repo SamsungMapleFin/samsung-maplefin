@@ -6,7 +6,7 @@ import { log } from '../debug';
 import { type Item, api } from '../jellyfin/api';
 import type { Key } from '../platform/types';
 import { SMALL, cardHtml, emptyHtml } from './cards';
-import { byId, esc, setClass, setHtml, setText, setPage } from './dom';
+import { buildOnce, byId, esc, flatRegion, setClass, setFlat, setHtml, setText } from './dom';
 import { counterHide, counterShow, ringHide, ringShow } from './focusring';
 import { Grid } from './grid';
 import { prefetchCancel, prefetchSoon } from '../jellyfin/prefetch';
@@ -38,12 +38,11 @@ function ensureRoot(): void {
   if (SR.root && SR.uiGen === uiGen()) return;
   SR.uiGen = uiGen();
   const r = screenRoot('search');
-  r.innerHTML =
-    '<div class="t s24 b c1" style="left:32px;top:58px;width:400px;height:30px">' + esc(t('search')) + '</div>' +
+  buildOnce(r, '<div class="t s24 b c1" style="left:32px;top:58px;width:400px;height:30px">' + esc(t('search')) + '</div>' +
     '<div id="sr-field" class="flsf" style="left:' + FIELD.x + 'px;top:' + FIELD.y + 'px;width:' + FIELD.w + 'px;height:' + FIELD.h + 'px"></div>' +
     '<div id="sr-val" class="t s18 c1" style="left:' + (FIELD.x + 18) + 'px;top:' + (FIELD.y + 12) + 'px;width:' + (FIELD.w - 36) + 'px;height:24px"></div>' +
     '<div id="sr-status" class="t s14 c2" style="left:32px;top:154px;width:600px;height:18px"></div>' +
-    '<div id="sr-grid" style="left:0px;top:' + GRID_Y + 'px;width:960px;height:' + (540 - GRID_Y) + 'px"></div>';
+    flatRegion('sr-grid', 0, GRID_Y, 960, 540 - GRID_Y));
   SR.root = r;
 }
 
@@ -55,7 +54,7 @@ function renderGrid(): void {
   const g = SR.grid;
   SR.builtFirst = g.first;
   if (!g.total) {
-    setPage(byId('sr-grid'), SR.status ? emptyHtml(32, 40, 896, SR.status) : '');
+    setFlat(byId('sr-grid'), SR.status ? emptyHtml(32, 40, 896, SR.status) : '', 960, 540 - GRID_Y);
     return;
   }
   const t0 = new Date().getTime();
@@ -65,7 +64,7 @@ function renderGrid(): void {
     const p = g.cellPos(i);
     h += cardHtml(g.items[i], X0 + p[0], p[1], SMALL, 1);
   }
-  setPage(byId('sr-grid'), h);
+  setFlat(byId('sr-grid'), h, 960, 540 - GRID_Y);
   perfMark('search page', t0);
 }
 

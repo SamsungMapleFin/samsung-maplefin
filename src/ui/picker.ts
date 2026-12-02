@@ -2,8 +2,9 @@
 // pages when the focus leaves them, arrows + OK, RETURN cancels; the current value is marked.
 // Focus = class swap of two 560x36 rows.
 import { app, uiGen } from '../app';
+import { IMG } from '../config';
 import type { Key } from '../platform/types';
-import { asset, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
+import { asset, buildOnce, byId, div, esc, mk, setClass, setHtml, setImg, vis } from './dom';
 
 export interface PickItem {
   label: string;
@@ -63,9 +64,9 @@ function layout(title: string): void {
     st.top = '5px';
     st.width = '640px';
     st.height = '530px';
-    r.innerHTML = asset('panel-tall', 0, 0, 640, 530) + '<div id="pk-title" class="t s22 b c1" style="left:40px;top:20px;width:460px;height:28px">' + esc(title) + '</div>' +
+    buildOnce(r, asset('panel-tall', 0, 0, 640, 530) + '<div id="pk-title" class="t s22 b c1" style="left:40px;top:20px;width:460px;height:28px">' + esc(title) + '</div>' +
       '<div id="pk-page" class="t r s13 c2" style="left:500px;top:28px;width:100px;height:18px"></div>' +
-      '<div id="pk-rows" style="left:40px;top:62px;width:560px;height:' + ROWS * ROW_STEP + 'px"></div>';
+      '<div id="pk-rows" style="left:40px;top:62px;width:560px;height:' + ROWS * ROW_STEP + 'px"></div>');
     return;
   }
   const n = Math.min(PK.items.length, ROWS);
@@ -76,14 +77,14 @@ function layout(title: string): void {
   st.top = y + 'px';
   st.width = DD_W + 'px';
   st.height = h + 'px';
-  r.innerHTML = '<div class="ddbox" style="left:0px;top:0px;width:' + (DD_W - 2) + 'px;height:' + (h - 2) + 'px"></div>' +
+  buildOnce(r, '<div class="ddbox" style="left:0px;top:0px;width:' + (DD_W - 2) + 'px;height:' + (h - 2) + 'px"></div>' +
     '<div id="pk-page" style="left:0px;top:0px;width:1px;height:1px"></div>' +
-    '<div id="pk-rows" style="left:' + DD_PAD + 'px;top:' + DD_PAD + 'px;width:372px;height:' + n * ROW_STEP + 'px"></div>';
+    '<div id="pk-rows" style="left:' + DD_PAD + 'px;top:' + DD_PAD + 'px;width:372px;height:' + n * ROW_STEP + 'px"></div>');
 }
 
-function rowInner(it: PickItem, f: boolean): string {
-  if (PK.dd) return div('t', 14, 0, 310, 34, esc(it.label)) + (it.value === PK.current ? asset(f ? 'i-check-d' : 'i-check-l', 340, 7, 20, 20) : '');
-  return div('t', 16, 0, 500, 34, esc(it.label)) + (it.value === PK.current ? asset(f ? 'i-check-d' : 'i-check-l', 530, 7, 20, 20) : '');
+function rowInner(it: PickItem, f: boolean, i: number): string {
+  const ck = it.value === PK.current ? asset(f ? 'i-check-d' : 'i-check-l', PK.dd ? 340 : 530, 7, 20, 20, 'pkc' + i) : '';
+  return div('t', PK.dd ? 14 : 16, 0, PK.dd ? 310 : 500, 34, esc(it.label)) + ck;
 }
 
 function rowClass(f: boolean): string {
@@ -96,7 +97,7 @@ function render(): void {
   for (let i = PK.first; i < Math.min(PK.items.length, PK.first + ROWS); i++) {
     const it = PK.items[i];
     h += '<div id="pkr' + i + '" class="' + rowClass(i === PK.idx) + '" style="left:0px;top:' + (i - PK.first) * ROW_STEP + 'px;width:' + (PK.dd ? 372 : 560) + 'px;height:34px">' +
-      rowInner(it, i === PK.idx) + '</div>';
+      rowInner(it, i === PK.idx, i) + '</div>';
   }
   setHtml(byId('pk-rows'), h);
   const pages = Math.ceil(PK.items.length / ROWS);
@@ -142,11 +143,18 @@ function moveTo(n: number): void {
   else {
     setClass(byId('pkr' + o), rowClass(false));
     setClass(byId('pkr' + n), rowClass(true));
-    // the current-value check mark changes colour with the row
-    if (PK.items[o].value === PK.current) setHtml(byId('pkr' + o), rowInner(PK.items[o], false));
-    if (PK.items[n].value === PK.current) setHtml(byId('pkr' + n), rowInner(PK.items[n], true));
+    // the current-value check mark changes colour with the row: only its src (a new inner HTML would
+    // be invalidated from the screen origin, dom.ts flat regions: 744x137 instead of 20x20)
+    checkColour(o, false);
+    checkColour(n, true);
   }
   if (PK.dd && PK.dd.onMove) PK.dd.onMove(PK.items[n].value);
+}
+
+function checkColour(i: number, f: boolean): void {
+  const im = byId('pkc' + i);
+  const want = IMG.b + (f ? 'i-check-d' : 'i-check-l') + '.png';
+  setImg(im, want);
 }
 
 export function pickerKey(k: Key): boolean {

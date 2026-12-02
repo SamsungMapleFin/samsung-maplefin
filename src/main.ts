@@ -5,7 +5,7 @@ import { IMG, config } from './config';
 import { loadLang, pickLang, uiLang } from './i18n';
 import { crumb, log, setCommandHandler, setStateProvider } from './debug';
 import { startRemote } from './debug-remote';
-import { asset, imgStats } from './ui/dom';
+import { asset, buildOnce, imgStats } from './ui/dom';
 import type { Key, Platform } from './platform/types';
 import { getStore, isLoggedIn, loadSettings, saveSettings, setStore, settings } from './settings';
 import { detailsScreen } from './ui/details';
@@ -18,7 +18,7 @@ import { searchScreen } from './ui/search';
 import { serverScreen } from './ui/server';
 import { pluginHint } from './ui/hint';
 import { oskKey, oskOpen } from './ui/osk';
-import { playInfoKey, playInfoOpen } from './ui/playinfo';
+import { playInfoKey, playInfoOpen, preparePlayInfo } from './ui/playinfo';
 import { pickerKey, pickerOpen } from './ui/picker';
 import { benchResults, runBench } from './bench';
 import { tracksKey, tracksOpen } from './ui/trackmenu';
@@ -327,10 +327,9 @@ function continueBoot(): void {
 
 function showBoot(): void {
   const r = screenRoot('boot');
-  r.innerHTML =
-    asset('logo-96', 432, 130, 96, 96) +
+  buildOnce(r, asset('logo-96', 432, 130, 96, 96) +
     '<div class="t c s22 b c1" style="left:0px;top:246px;width:960px;height:28px"><span class="c2">Samsung</span>Maple<span class="ca">Fin</span> ' + config.version + '</div>' +
-    '<div class="t c s15 c2" style="left:0px;top:282px;width:960px;height:20px">\u2026</div>';
+    '<div class="t c s15 c2" style="left:0px;top:282px;width:960px;height:20px">\u2026</div>');
   r.style.display = 'block';
 }
 
@@ -367,6 +366,7 @@ export function boot(platform: Platform): void {
   loadSettings(platform.storage);
   loadStoredFlags();
   buildChrome();
+  preparePlayInfo();
   register(loginScreen);
   register(homeScreen);
   register(libraryScreen);

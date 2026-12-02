@@ -13,7 +13,7 @@ import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmen
 import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, setParam, streamEnv } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
-import { asset, byId, div, move, setClass, setHtml, setText, vis } from './dom';
+import { asset, buildOnce, byId, div, move, setClass, setHtml, setImg, setText, vis } from './dom';
 import { closeTracks, openTracks } from './trackmenu';
 import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { closePlayInfo, openPlayInfo } from './playinfo';
@@ -169,6 +169,10 @@ function stateText(): string {
 // touches only the two time labels, the progress fill width and the knob position.
 const OY = 290; // OSD top on screen
 const TRACK = { x: 32, y: 192, w: 896, h: 6 };
+/** the marker strip in the OSD: bubble at its top, knob over the track */
+const MK_Y = TRACK.y - 40;
+const KNOB_Y = 35;
+const MK_H = KNOB_Y + 16;
 
 function titles(): [string, string] {
   const it = P.item;
@@ -187,7 +191,8 @@ function ensureRoot(): void {
   TH.shown = -1;
   TH.wanted = -1;
   const r = screenRoot('player');
-  r.innerHTML =
+  buildOnce(
+    r,
     '<div id="p-sub" style="left:60px;top:440px;width:840px;height:72px;z-index:3"><div id="p-subt" class="sub" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"></div></div>' +
     '<div id="p-osd" style="left:0px;top:' + OY + 'px;width:960px;height:250px;visibility:hidden;z-index:2">' +
     asset('ov-osd-bot', 0, 0, 960, 250) +
@@ -197,9 +202,12 @@ function ensureRoot(): void {
     '<div id="p-state" class="t r s15 ca" style="left:740px;top:114px;width:188px;height:20px"></div>' +
     '<div id="p-info" class="t r s12 c2" style="left:560px;top:86px;width:368px;height:16px"></div>' +
     div('trk', TRACK.x, TRACK.y, TRACK.w, TRACK.h, '<div id="p-ghost" class="ghost" style="left:0px;top:0px;width:0px;height:6px"></div><div id="p-fill" class="fill" style="left:0px;top:0px;width:0px;height:6px"></div>') +
-    '<img id="p-knob" src="' + IMG.b + 'knob.png" width="16" height="16" style="left:' + (TRACK.x - 8) + 'px;top:' + (TRACK.y - 5) + 'px">' +
-    '<div id="p-bub" style="left:0px;top:' + (TRACK.y - 40) + 'px;width:80px;height:28px;visibility:hidden">' + asset('bubble', 0, 0, 80, 28) +
-    '<div id="p-bubt" class="t c s14 b cd" style="left:0px;top:5px;width:80px;height:18px"></div></div>' +
+    // seek marker (knob + time bubble) in a strip just as tall as they are: Maple repaints a moved
+    // element from its PARENT's origin to the element (in p-osd that was ~900x203 per step)
+    '<div id="p-mk" style="left:0px;top:' + MK_Y + 'px;width:960px;height:' + MK_H + 'px">' +
+    '<div id="p-knob" style="left:' + (TRACK.x - 8) + 'px;top:' + KNOB_Y + 'px;width:16px;height:16px">' + asset('knob', 0, 0, 16, 16) + '</div>' +
+    '<div id="p-bub" style="left:0px;top:0px;width:80px;height:28px;visibility:hidden">' + asset('bubble', 0, 0, 80, 28) +
+    '<div id="p-bubt" class="t c s14 b cd" style="left:0px;top:5px;width:80px;height:18px"></div></div></div>' +
     '<div id="p-time" class="t s15 c1" style="left:32px;top:206px;width:200px;height:20px"></div>' +
     '<div id="p-rem" class="t r s15 c2" style="left:808px;top:206px;width:120px;height:20px"></div>' +
     barHtml(P.bar, 352, 200) +
@@ -211,7 +219,8 @@ function ensureRoot(): void {
     '<div id="p-skip" class="btnf" style="left:718px;top:330px;width:210px;height:44px;visibility:hidden;z-index:4"></div>' +
     // a pill as wide as its text: the browser sizes the table; the round ends come from busy.png
     '<div id="p-busy" style="left:0px;top:300px;width:960px;height:52px;visibility:hidden;z-index:4">' +
-    '<table class="pill" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="pl"></td><td id="p-busyt" class="pm s18 c1"></td><td class="pr"></td></tr></table></div>';
+    '<table class="pill" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="pl"></td><td id="p-busyt" class="pm s18 c1"></td><td class="pr"></td></tr></table></div>',
+  );
   P.root = r;
 }
 
@@ -222,7 +231,7 @@ function renderStatic(): void {
   setText(byId('p-title'), tt[0]);
   const ic = byId('p-icon') as HTMLImageElement | null;
   const want = IMG.b + 'i-' + (P.state === 'paused' ? 'pause' : 'play') + '-28l.png';
-  if (ic && ic.getAttribute('src') !== want) ic.setAttribute('src', want);
+  setImg(ic, want);
   setText(byId('p-state'), P.seekTarget >= 0 ? '' : P.seekPending || P.state !== 'playing' ? stateText() : '');
   const s = P.stream;
   setText(
@@ -245,13 +254,12 @@ function renderTime(): void {
   if (fill) fill.style.width = x + 'px';
   const gh = byId('p-ghost');
   if (gh) {
-    gh.style.left = Math.min(x, tx) + 'px';
-    gh.style.width = (seeking ? Math.abs(tx - x) : 0) + 'px';
+    move(gh, Math.min(x, tx), 0, seeking ? Math.abs(tx - x) : 0);
   }
-  move(byId('p-knob'), TRACK.x + tx - 8, TRACK.y - 5);
+  move(byId('p-knob'), TRACK.x + tx - 8, KNOB_Y);
   const bub = byId('p-bub');
   if (seeking) {
-    move(bub, TRACK.x + clamp(tx - 40, -TRACK.x, TRACK.w - 40), TRACK.y - 40);
+    move(bub, TRACK.x + clamp(tx - 40, -TRACK.x, TRACK.w - 40), 0);
     setText(byId('p-bubt'), fmtTime(P.seekTarget));
   }
   vis(bub, seeking);
@@ -1283,7 +1291,10 @@ function thOpen(): void {
   if (!TH.made) {
     TH.made = true;
     let h = '';
-    for (let i = 0; i < TH_N; i++) h += '<img id="p-th' + i + '" style="left:0px;top:0px;visibility:hidden">';
+    // fixed width/height: a src change of a hidden <img> without them repaints from (0,0) to the box
+    const tw = t.info.Width || t.width;
+    const thh = t.info.Height || Math.round((t.width * 9) / 16);
+    for (let i = 0; i < TH_N; i++) h += '<img id="p-th' + i + '" width="' + tw + '" height="' + thh + '" style="left:0px;top:0px;visibility:hidden">';
     setHtml(byId('p-thumb'), h);
     for (let j = 0; j < TH_N; j++) TH.slots.push({ el: byId('p-th' + j) as HTMLImageElement | null, idx: -1, ready: false, t0: 0, used: 0 });
   }
@@ -1313,7 +1324,7 @@ function thLoadingCount(): number {
 function thFree(sl: ThSlot): void {
   sl.idx = -1;
   sl.ready = false;
-  if (sl.el && sl.el.getAttribute('src')) sl.el.src = '';
+  setImg(sl.el, '');
 }
 
 /** start loading idx into a slot (urgent: may cancel a stale load) */
@@ -1347,7 +1358,7 @@ function thRequest(idx: number, urgent: boolean): void {
   s2.idx = idx;
   s2.ready = false;
   s2.t0 = new Date().getTime();
-  s2.el.src = trickUrl(idx);
+  setImg(s2.el, trickUrl(idx));
   thArmPoll();
 }
 
@@ -1486,7 +1497,7 @@ function xfShow(target: number): void {
     src = sl && sl.ready && sl.el ? sl.el.src : trickUrl(idx);
   }
   if (im) {
-    if (src && im.src !== src) im.src = src;
+    if (src) setImg(im, src);
     // letterboxed like the video (the player keeps the aspect: 2.35:1 -> bars above and below)
     const tr = P.trick ? P.trick.info : null;
     const a = videoAspect() || (tr && tr.Width && tr.Height ? tr.Width / tr.Height : 16 / 9);

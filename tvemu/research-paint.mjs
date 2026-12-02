@@ -7,6 +7,7 @@ import { copyFileSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 const HERE = new URL('.', import.meta.url).pathname;
+const OUTD = (process.env.TVEMU_OUTDIR || HERE + 'out').replace(/\/$/, '') + '/';
 const TVEMU = process.env.TVEMU || homedir() + '/.cache/tvemu';
 const API = TVEMU + '/root/mtd_rwcommon/widgets/emu-api/';
 const E = 'file:///mtd_down/widgets/emu-api/';
@@ -15,14 +16,14 @@ const lines = [];
 const out = (s) => {
   lines.push(s);
   console.log('[research] ' + s);
-  writeFileSync(HERE + 'out/research.txt', lines.join('\n') + '\n');
+  writeFileSync(OUTD + 'research.txt', lines.join('\n') + '\n');
 };
 
 /** screen updates of the app plane (2) in [a, b] (ms) */
 function updates(a, b) {
   // the shim logs ms modulo 1e9 (32-bit guest)
   const base = a - (a % 1e9);
-  const log = existsSync(HERE + 'out/hw.log') ? readFileSync(HERE + 'out/hw.log', 'latin1') : '';
+  const log = existsSync(OUTD + 'hw.log') ? readFileSync(OUTD + 'hw.log', 'latin1') : '';
   const r = [];
   const re = /UPD (\d+) (\d+) (-?\d+),(-?\d+) (\d+)x(\d+)/g;
   let m;

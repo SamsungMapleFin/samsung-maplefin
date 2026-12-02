@@ -79,3 +79,24 @@ moves with each other.
 
 The section transitions are a single paint, with no visible intermediate state, so no animation is
 needed there. The slow transition was the seek, which waits for the server and the native player.
+
+## Holding LEFT/RIGHT in the seek preview (`tvemu/research-hold.mjs`, `tvemu/research-hold2.mjs`)
+
+Repainted areas per key repeat, measured from the shim's `UPD` lines:
+
+| | Before | After |
+|---|---|---|
+| Marker (knob + time bubble) | 0,290 ~800-960×203 | 0,442 ~800-960×51 |
+| Thumbnail swap / prefetch | 0,0 640×445 (each prefetch) | 320,298 320×136 |
+
+Maple quirks behind it (probed one change per task):
+- A `src` change on an `<img>` without `width`/`height` attributes repaints from (0,0) to the image's
+  box, hidden or not. With the attributes, only the box is repainted. A detached `new Image()` repaints
+  nothing.
+- A move by `left` alone is not repainted at all until something else changes. A move with `left` and
+  `top` (the `move()` helper) repaints from the PARENT's origin to the element. So movable elements
+  now sit in a parent strip that is only as tall as they are (`p-mk`).
+- Width changes repaint only the changed part (the ghost bar: 30×7).
+
+The plugin's trickplay thumbnails are not the bottleneck: ~2 ms each, ~100 ms for the first one of a
+new tile sheet (real server, 2026-12-02).

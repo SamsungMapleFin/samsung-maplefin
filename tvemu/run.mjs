@@ -4,7 +4,8 @@
 // --tests: the test module (tvemu/<name>.mjs, default tests). --settings: a real server instead of the fake
 // one: an app settings file ({"settings": "<settings JSON>"}, e.g. a logged-in emulator's), whose server,
 // token and user are used (tests get them as their second argument: { server, token, userId, get(path) }).
-// Env: TVEMU = the dir made by tvemu/prepare.sh (default ~/.cache/tvemu). TVEMU_ENV = extra guest env
+// Env: TVEMU = the dir made by tvemu/prepare.sh (default ~/.cache/tvemu; parallel runs: one copy each,
+// `cp -a ~/.cache/tvemu ~/.cache/tvemu-2`, plus TVEMU_OUTDIR). TVEMU_ENV = extra guest env
 // (comma list). HWSHIM_UPDLOG=1 is always on: every screen update with a ms timestamp in out/hw.log.
 // Output: tvemu/out/ = shots/<test>-<step>.png (real Maple frames), js.log (alerts + JS errors), hw.log,
 // report.txt. Exit code 0 = every test passed and Maple reported no JS error.
@@ -32,7 +33,9 @@ const LANG = opt('--lang', 'en');
 const SITE = args.indexOf('--site') >= 0;
 // a real server is never written to (EmuGuard.js); --guard tries the guard against the fake one
 const GUARD = !!REAL || args.indexOf('--guard') >= 0;
-const OUT = HERE + 'out/';
+// TVEMU_OUTDIR: a separate output dir, so several runs (each with its own TVEMU copy) can go in parallel
+const OUT = (process.env.TVEMU_OUTDIR || HERE + 'out').replace(/\/$/, '') + '/';
+process.env.TVEMU_OUTDIR = OUT;
 const W = TVEMU + '/root/mtd_rwcommon/widgets';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

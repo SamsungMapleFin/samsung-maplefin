@@ -10,7 +10,7 @@ import { type Item, api, backdropUrl } from '../jellyfin/api';
 import type { Key } from '../platform/types';
 import { saveSettings, settings } from '../settings';
 import { SMALL, THUMB, type CardSize, cardTitle } from './cards';
-import { byId, esc, setHtml, setPage } from './dom';
+import { buildOnce, byId, esc, flatRegion, setFlat, setHtml, setPage } from './dom';
 import { textWidth } from './fontmetrics';
 import { counterHide, counterShow, ringHide, ringShow } from './focusring';
 import { Grid } from './grid';
@@ -82,12 +82,13 @@ function ensureRoot(): HTMLElement {
   if (H.root && H.uiGen === uiGen()) return H.root;
   H.uiGen = uiGen();
   const r = screenRoot('home');
-  r.innerHTML =
-    '<div id="h-user" class="t r s15 c2" style="left:250px;top:27px;width:160px;height:20px"></div>' +
+  buildOnce(r, '<div id="h-user" class="t r s15 c2" style="left:250px;top:27px;width:160px;height:20px"></div>' +
     '<div id="h-bar" style="left:0px;top:0px;width:820px;height:60px">' + barHtml(H.bar, 420, 20) + '</div>' +
     '<div id="h-hero" style="left:32px;top:62px;width:620px;height:190px"></div>' +
     '<div id="h-msg" class="t s22 c2" style="left:32px;top:120px;width:700px;height:30px"></div>' +
-    '<div id="h-rows" class="bg" style="left:0px;top:' + STRIP_Y + 'px;width:960px;height:' + STRIP_H + 'px"></div>';
+    '<div class="bg" style="left:0px;top:' + STRIP_Y + 'px;width:960px;height:' + STRIP_H + 'px"></div>' +
+    // the strip's cards: a flat region (dom.ts: a rebuild repaints the strip, not the whole screen)
+    flatRegion('h-rows', 0, STRIP_Y, 960, STRIP_H));
   H.root = r;
   return r;
 }
@@ -103,7 +104,7 @@ function stripRow(r: Row): StripRow {
 /**
  * the strip = the current row's visible page + a static PEEK of the next row (title + the top of
  * its cards, cut by the screen bottom) so it is clear there is more below. Rebuilt only when the
- * row, its page or the data change (row change / paging = one repaint of 960x284); focus moves
+ * row, its page or the data change (row change / paging = one repaint of 960x284)); focus moves
  * inside the page never touch it. Old server images are released first (memory).
  */
 function buildStrip(): void {
@@ -114,7 +115,7 @@ function buildStrip(): void {
   if (key === H.stripKey) return;
   H.stripKey = key;
   const t0 = new Date().getTime();
-  setPage(byId('h-rows'), stripHtml(stripRow(r), n ? stripRow(n) : null, GEOM));
+  setFlat(byId('h-rows'), stripHtml(stripRow(r), n ? stripRow(n) : null, GEOM), 960, STRIP_H);
   setHtml(byId('h-msg'), '');
   perfMark('home strip', t0);
 }
@@ -162,7 +163,11 @@ function showRows(): void {
   if (H.cur >= H.rows.length) H.cur = H.rows.length - 1;
   buildStrip();
   updateFocusUI();
-  if (!H.hero) armHero();
+  // also when the hero shows another item than the focused card: back from the player / details
+  // (focus moved and left before the rest; the rows refreshed and Continue Watching reordered)
+  const r = H.rows[H.cur];
+  const it = r ? r.grid.current() : undefined;
+  if (!H.hero || (it && it.Id !== H.hero.Id)) armHero();
 }
 
 // ---------------- data ----------------
@@ -274,9 +279,16 @@ function refreshRow(kind: Row['kind'], title: string, fetch: () => Promise<{ Ite
         if (items.length) {
           const g = H.rows[i].grid;
           const idx = g.index;
+          const was = g.current();
+          // the same cards as shown (ids, progress, watched marks, images): nothing to repaint
+          const same = rowSig(g.items) === rowSig(items);
           g.setItems(items);
-          g.focusIndex(Math.min(idx, items.length - 1));
-          H.rows[i].builtGen++; // positions / progress changed: rebuild the strip
+          // focus follows the ITEM (Continue Watching moves the film just watched to the front);
+          // the same position only when it left the row (watched to the end)
+          let at2 = -1;
+          for (let k = 0; was && k < items.length; k++) if (items[k].Id === was.Id) at2 = k;
+          g.focusIndex(at2 >= 0 ? at2 : Math.min(idx, items.length - 1));
+          if (!same) H.rows[i].builtGen++; // positions / progress changed: rebuild the strip
         } else {
           H.rows.splice(i, 1);
           if (H.cur > i || (H.cur === i && H.cur > 0 && H.cur >= H.rows.length)) H.cur--;
@@ -286,11 +298,24 @@ function refreshRow(kind: Row['kind'], title: string, fetch: () => Promise<{ Ite
         H.rows.splice(pos, 0, makeRow(title, kind, items));
         if (H.cur >= pos && (H.cur > 0 || H.stripKey)) H.cur++;
       }
-      H.stripKey = '';
+      // no forced rebuild: the strip key (row uids + builtGen + page) changes only when the shown rows
+      // did (each rebuild repaints the whole strip; 3 refreshes after RETURN were 3 full repaints)
       if (H.active) showRows();
     },
     () => {},
   );
+}
+
+/** what a row's cards show: ids, progress / watched / unplayed count, image tags */
+function rowSig(items: (Item | undefined)[]): string {
+  let s = '';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it) continue;
+    const ud = it.UserData || {};
+    s += it.Id + ':' + Math.round(ud.PlayedPercentage || 0) + ':' + (ud.Played ? 1 : 0) + ':' + (ud.UnplayedItemCount || 0) + ':' + ((it.ImageTags && it.ImageTags.Primary) || '') + ':' + ((it.ImageTags && it.ImageTags.Thumb) || '') + '|';
+  }
+  return s;
 }
 
 function refreshDynamicRows(): void {
@@ -399,7 +424,10 @@ export const homeScreen: Screen = {
     setHeaderTitle('');
     setHtml(byId('h-user'), esc(settings.userName || ''));
     if (restore && H.loaded) {
-      if (H.hero) wantBackdrop(backdropUrl(H.hero, 960, 540), 300);
+      const r = H.rows[H.cur];
+      const it = r ? r.grid.current() : undefined;
+      // the hero's backdrop again only if it is still the focused card (else showRows re-arms the hero)
+      if (H.hero && it && it.Id === H.hero.Id) wantBackdrop(backdropUrl(H.hero, 960, 540), 300);
       showRows();
       refreshDynamicRows();
       return;

@@ -183,11 +183,30 @@ function icon(name, size, shape) {
   }
 }
 const tri = (pts) => (x, y) => inPoly(x, y, pts);
-/** inside a heart shape (two circles + a lower triangle) */
-function inHeart(x, y) {
-  if (Math.hypot(x - 0.33, y - 0.36) < 0.19 || Math.hypot(x - 0.67, y - 0.36) < 0.19) return true;
-  return y >= 0.36 && 0.86 - y - Math.abs(x - 0.5) * 1.15 >= 0;
+/**
+ * inside a heart: two lobes (circles of radius r at 0.5 +- c, cy) joined by their outer tangent
+ * lines down to the tip (0.5, tipY). Symmetric about x = 0.5 (the pixel edge between columns 9|10 of
+ * the 20 px icon), lobes spanning exactly 0.5 +- (c + r).
+ */
+function heartShape(c, cy, r, tipY) {
+  // outer tangent point on the left lobe as seen from the tip (the right one is its mirror)
+  const dx = 0.5 - c - 0.5, dy = cy - tipY; // tip -> left centre
+  const d = Math.hypot(dx, dy);
+  const a = Math.atan2(dy, dx) - Math.asin(r / d); // direction tip -> tangent point (outer side)
+  const len = Math.sqrt(d * d - r * r);
+  const px = 0.5 + len * Math.cos(a), py = tipY + len * Math.sin(a);
+  const body = [[0.5, tipY], [px, py], [0.5 - c, cy], [0.5 + c, cy], [1 - px, py]];
+  const inside = (x, y) =>
+    Math.hypot(x - 0.5 + c, y - cy) < r || Math.hypot(x - 0.5 - c, y - cy) < r || inPoly(x, y, body);
+  inside.sinTip = Math.abs(Math.cos(a)); // sin of the half-angle at the tip (vs the vertical)
+  return inside;
 }
+// lobes 0.1..0.9 (16 px, whole-pixel edges), top 0.16, tip 0.85 (= y 17 px, a pixel edge)
+const HEART = [0.19, 0.37, 0.21, 0.85];
+const inHeart = heartShape(...HEART);
+// outline (favourite off): the exact inward offset of the same heart by a 2 px stroke, like 'circle'
+const HEART_STROKE = 0.1;
+const inHeartHole = heartShape(HEART[0], HEART[1], HEART[2] - HEART_STROKE, HEART[3] - HEART_STROKE / inHeart.sinTip);
 
 const SHAPES = {
   play: tri([[0.28, 0.18], [0.82, 0.5], [0.28, 0.82]]),
@@ -211,9 +230,9 @@ const SHAPES = {
     inPoly(x, y, [[0.14, 0.38], [0.3, 0.38], [0.52, 0.18], [0.52, 0.82], [0.3, 0.62], [0.14, 0.62]]) ||
     Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.2) < 0.05 && x > 0.62 ||
     Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.34) < 0.05 && x > 0.7,
-  // filled heart: two circles + a triangle (favourite on); 'heart0' = its outline (off)
+  // filled heart (favourite on); 'heart0' = its 2 px outline (off)
   heart: (x, y) => inHeart(x, y),
-  heart0: (x, y) => inHeart(x, y) && !inHeart(0.5 + (x - 0.5) / 0.66, 0.5 + (y - 0.5) / 0.66),
+  heart0: (x, y) => inHeart(x, y) && !inHeartHole(x, y),
   // empty circle (not watched) next to 'check' (watched)
   circle: (x, y) => Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.3) < 0.05,
   sub: (x, y) => {

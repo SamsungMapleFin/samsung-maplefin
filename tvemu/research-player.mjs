@@ -14,12 +14,13 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url).pathname;
+const OUTD = (process.env.TVEMU_OUTDIR || HERE + 'out').replace(/\/$/, '') + '/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = [];
 const out = (s) => {
   lines.push(s);
   console.log('[research] ' + s);
-  writeFileSync(HERE + 'out/research-player.txt', lines.join('\n') + '\n');
+  writeFileSync(OUTD + 'research-player.txt', lines.join('\n') + '\n');
 };
 
 const SEG_DELAY = Number(process.env.SEG_DELAY || 6000);
@@ -27,7 +28,7 @@ const T0 = Date.now();
 const rel = () => Date.now() - T0;
 // a real 6 s H.264/AAC TS segment (ffmpeg test source), else sync bytes only
 function segment() {
-  const f = HERE + 'out/research-seg.ts';
+  const f = OUTD + 'research-seg.ts';
   if (!existsSync(f)) {
     try {
       execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '6',
