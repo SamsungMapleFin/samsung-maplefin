@@ -97,7 +97,7 @@ const UPDATE_GOLDEN = args.indexOf('--update-golden') >= 0;
 const BLK = 8;
 const MASKS = [[840, 0, 960, 64], [0, 0, 24, 24]];
 /** per screenshot: the settings panel shows the app version (changes with every release) */
-const SHOT_MASKS = { 'settings-panel': [[370, 136, 620, 156]], 'seek-transition-frame': [[456, 240, 504, 288]] /* the spinner turns */ };
+const SHOT_MASKS = { 'settings-panel': [[370, 136, 620, 156]], 'seek-transition-frame': [[456, 122, 504, 170]] /* the spinner turns (XF_AREA centre: top 6 + 140 - 24) */ };
 const DIFF_LIMIT = 6; // blocks whose luma moved by more than DIFF_LUMA (noise: 0-1 block at 12)
 const DIFF_LUMA = 12;
 
