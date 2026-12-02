@@ -26,7 +26,7 @@ let SHAPE: { [j: number]: string } = {};
 /** the settings, grouped: the first page lists the sections, OK opens one, RETURN goes back */
 const SECTIONS: { [id: string]: string[] } = {
   general: ['lang', 'iv'],
-  playback: ['quality', 'transcode', 'audio', 'seekpic', 'autonext', 'segments', 'mode'],
+  playback: ['quality', 'audio', 'seekpic', 'autonext', 'segments', 'mode'],
   subtitles: ['subs', 'subsize', 'subbox'],
   account: ['server', 'logs', 'logout'],
 };
@@ -73,7 +73,6 @@ function label(id: string): string {
   if (id === 'seekpic') return t('seekPicture') + ': ' + seekPictureName(settings.seekPicture);
   if (id === 'autonext') return t('autoNext') + ': ' + yesNo(settings.autoNext);
   if (id === 'quality') return t('quality') + ': ' + bitrateText(settings.maxBitrateMbps);
-  if (id === 'transcode') return t('transcoding') + ': ' + yesNo(settings.videoTranscode);
   if (id === 'iv') return t('backdrops') + ': ' + yesNo(config.useImageViewer);
   if (id === 'server') return t('changeServer');
   if (id === 'logs') return t('logs');
@@ -445,10 +444,6 @@ function activate(): void {
     settings.autoNext = !settings.autoNext;
     saveSettings();
     log('settings', 'autoNext=' + settings.autoNext);
-  } else if (id === 'transcode') {
-    settings.videoTranscode = !settings.videoTranscode;
-    saveSettings();
-    log('settings', 'videoTranscode=' + settings.videoTranscode + ' (next playback start)');
   } else if (id === 'subs') {
     pickSubMethod();
     return;

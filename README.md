@@ -76,10 +76,11 @@ Cosmos Laundromat, Spring, Sprite Fright, Coffee Run) under CC BY 2.5/3.0/4.0; s
 - **Audio and subtitle track** selection (remembered per series). Text subtitles (SRT, VTT, ASS/SSA) are
   drawn by the app, with an **offset** (player menu) and **size** / **background** settings with a live
   sample (Settings → Subtitles); image subtitles are burned in by the server. Configurable subtitle method.
-- **Server video transcoding by default** (Settings → Transcoding): the server always re-encodes the
-  picture to H.264 the TV decodes; switch it off to allow direct play / video copy. The picture keeps its
-  aspect ratio (letterboxed). Streaming **quality** limit, optional **5.1 audio** (AC3) for the native HLS.
-- **Playback info** panel (direct play / transcode reasons, codecs, bitrates, buffering).
+- **Video transcoded only when needed**: H.264 the TV decodes (up to level 4.1, 1080p, 30 fps, 8 bit) is
+  copied by the server, everything else (HEVC, 10-bit, 50/60 fps, ...) re-encoded. A copied stream that
+  still fails on the TV restarts once at the same position with the video encoded, and that file is
+  encoded from then on. The picture keeps its aspect ratio (letterboxed). Streaming **quality** limit, optional **5.1 audio** (AC3) for the native HLS.
+- **Playback info** panel (video copied or encoded and why, codecs, bitrates, buffering).
 - **107 languages**: the UI uses Jellyfin's own translations (jellyfin-web), language picked from the TV or
   chosen in Settings.
 - Fully usable with the arrow keys and OK; colour keys work as shortcuts.

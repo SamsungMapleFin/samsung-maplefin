@@ -8,13 +8,18 @@ export type Key =
   | 'red' | 'green' | 'yellow' | 'blue' | 'info' | 'tools'
   | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 
+/** 'render' OnRenderError, 'notfound' OnStreamNotFound, 'play' Play() returned -1, 'network'
+ *  OnConnectionFailed / OnNetworkDisconnected */
+export type PlayerErrorKind = 'render' | 'notfound' | 'play' | 'network';
+
 export interface PlayerEvents {
   onTime(ms: number): void;
   onDuration(ms: number): void;
   onBuffering(active: boolean): void;
   onEnded(): void;
-  /** code: native render error (1 container, 2 video, 3 audio, 4 resolution) when known */
-  onError(message: string, code?: number): void;
+  /** code: native render error (1 container, 2 video, 3 audio, 4 resolution) when known;
+   *  kind: where it came from (a decode-side failure may be cured by a video encode, a network one not) */
+  onError(message: string, code?: number, kind?: PlayerErrorKind): void;
 }
 
 export interface PlayHint {

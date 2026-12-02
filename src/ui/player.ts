@@ -10,7 +10,7 @@ import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type S
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
 import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
-import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, setParam, streamEnv } from '../jellyfin/stream';
+import { type StreamInfo, activeMode, buildStream, encodeRemembered, rememberEncode, resolveStreamUrl, setParam, streamEnv, videoEncodeReasons } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
 import { asset, buildOnce, byId, div, move, preloader, setClass, setHtml, setImg, setText, vis } from './dom';
@@ -19,7 +19,7 @@ import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { closePlayInfo, openPlayInfo } from './playinfo';
 import { type PickItem, closePicker, openPicker } from './picker';
 import { t } from '../i18n';
-import type { Key } from '../platform/types';
+import type { Key, PlayerErrorKind } from '../platform/types';
 import { BITRATES, bitrateText, saveSettings, settings } from '../settings';
 import { request, waitHeaders } from '../net';
 import { TICKS_PER_SEC, clamp, fmtTime, ticksToSec } from '../util';
@@ -122,6 +122,15 @@ const P = {
   nextFor: '',
   /** inside the screen's key handler (showOsd may then end a transition's hidden OSD) */
   inKey: false,
+  /** this item's video is encoded on purpose (no video copy): '' = copy allowed, 'fallback' = the copy
+   *  failed in this playback, 'remembered' = it failed in an earlier one (rememberEncode) */
+  encodeWhy: '' as '' | 'fallback' | 'remembered',
+  /** the item the remembered list was checked for */
+  encodeFor: '',
+  /** a stream of this item produced a time update (the start watch is over) */
+  copyOk: false,
+  /** start watch of a copied stream: no time update in time -> fallback to an encode */
+  watchTimer: 0 as unknown as ReturnType<typeof setTimeout>,
 };
 
 /** like the server's default MaxResumePct: from here on a stop counts as watched */
@@ -423,6 +432,7 @@ function clearTimers(): void {
   clearTimeout(P.restartTimer);
   clearTimeout(P.osdTimer);
   clearTimeout(P.msegTimer);
+  clearTimeout(P.watchTimer);
   xfHide();
 }
 
@@ -448,6 +458,10 @@ function selfCheck(t: number, off: number): void {
 const events = {
   onTime(ms: number) {
     if (P.state === 'idle') return;
+    if (!P.copyOk) {
+      P.copyOk = true;
+      clearTimeout(P.watchTimer);
+    }
     const off = P.stream ? P.stream.offsetSec : 0;
     const t = ms / 1000;
     const L = P.seg;
@@ -509,9 +523,16 @@ const events = {
     log('player', 'ended at ' + Math.round(P.posSec));
     endWatched(true);
   },
-  onError(msg: string, code?: number) {
+  onError(msg: string, code?: number, kind?: PlayerErrorKind) {
     if (P.state === 'idle' || P.state === 'error') return;
     const s = P.stream;
+    // a decode-side failure of a COPIED video: once per item, the same position with an encode.
+    // Not for network errors (an encode would not help) or audio (code 3: audio is converted anyway)
+    const decodeSide = kind === 'notfound' || kind === 'play' || (kind === 'render' && code !== 3);
+    if (decodeSide && copyOnTrial()) {
+      fallbackToEncode(kind === 'render' ? 'render error ' + (code === undefined ? '?' : code) : kind === 'play' ? 'Play -1' : 'stream not found');
+      return;
+    }
     if (code === 2 && s && s.method !== 'DirectPlay') {
       // known limitation: the server's VAAPI encoder sets SPS constraint_set4_flag -> decoder error 2
       msg = s.videoTranscode
@@ -526,6 +547,64 @@ const events = {
     back();
   },
 };
+
+// ---------- video copy -> encode fallback ----------
+/** the running stream copies the video and no encode was forced yet: a failure may be the copy's */
+function copyOnTrial(): boolean {
+  const s = P.stream;
+  return !!s && !P.rawUrl && !P.encodeWhy && s.method === 'DirectStream' && !s.videoTranscode;
+}
+
+/**
+ * start watch of a copied stream, armed when Play() returned (the first segment was already warmed
+ * up on the server): no time update after copyStartTimeoutMs -> fallback. While the player still
+ * buffers (OnBufferingStart without Complete: slow network / server) it waits longer, up to
+ * copyStartMaxMs; a pause does not count. Only until the item's first time update (copyOk).
+ */
+function armStartWatch(): void {
+  clearTimeout(P.watchTimer);
+  if (P.copyOk || !copyOnTrial() || config.copyStartTimeoutMs <= 0) return;
+  const gen = P.gen;
+  P.watchTimer = setTimeout(function () {
+    startWatch(gen, config.copyStartTimeoutMs);
+  }, config.copyStartTimeoutMs);
+}
+
+/** waited: ms since Play() returned (the sum of the timer delays) */
+function startWatch(gen: number, waited: number): void {
+  if (gen !== P.gen || !P.active || P.copyOk || !copyOnTrial()) return;
+  const paused = P.state === 'paused'; // (the user's pause does not count)
+  if (paused || (P.bufStart && waited < config.copyStartMaxMs)) {
+    log('play', 'start watch: no picture after ' + Math.round(waited / 1000) + ' s, ' + (paused ? 'paused' : 'still buffering') + ' -> waiting');
+    P.watchTimer = setTimeout(function () {
+      startWatch(gen, paused ? waited : waited + 5000);
+    }, 5000);
+    return;
+  }
+  fallbackToEncode('no picture ' + Math.round(waited / 1000) + ' s after Play');
+}
+
+/** restart ONCE at the same position with the video encoded; remembered for the next start */
+function fallbackToEncode(reason: string): void {
+  const s = P.stream!;
+  clearTimeout(P.watchTimer);
+  P.encodeWhy = 'fallback';
+  P.encodeFor = s.itemId;
+  rememberEncode(s.itemId, s.mediaSourceId);
+  log('play', 'fallback: video copy failed (' + reason + ') -> transcode at ' + Math.round(P.posSec) + ' s');
+  restartAt(P.posSec);
+}
+
+/** first start of an item: did a copy of it fail before? Then encode at once */
+function checkRemembered(it: Item | null): void {
+  if (P.encodeFor === P.itemId) return;
+  P.encodeFor = P.itemId;
+  const ms = it && it.MediaSources && it.MediaSources[0] ? it.MediaSources[0].Id : '';
+  if (encodeRemembered(P.itemId, ms)) {
+    P.encodeWhy = 'remembered';
+    log('play', 'video copy of this item failed before -> transcode');
+  }
+}
 
 function setState(s: PState): void {
   if (P.state === s) return;
@@ -549,9 +628,9 @@ function setState(s: PState): void {
 
 // ---------- control ----------
 /** indexes for the server: audio always, subtitles only when they must be burned in (image) */
-function serverTracks(sel: TrackSel): { audio: number; sub: number; noDirect?: boolean } {
+function serverTracks(sel: TrackSel): { audio: number; sub: number; noDirect?: boolean; encode?: boolean } {
   const sub = find(P.ms || undefined, sel.sub);
-  return { audio: sel.audio, sub: sub && !isTextSub(sub) ? sel.sub : -1 };
+  return { audio: sel.audio, sub: sub && !isTextSub(sub) ? sel.sub : -1, encode: !!P.encodeWhy };
 }
 
 /** first PlaybackInfo: pick tracks; direct play cannot switch audio / burn subtitles -> ask again */
@@ -570,7 +649,7 @@ function withTracks(pi: PlaybackInfo, ticks: number): PlaybackInfo | Promise<Pla
   const otherAudio = audios.length > 1 && tp.audio >= 0 && ms.DefaultAudioStreamIndex !== undefined && tp.audio !== ms.DefaultAudioStreamIndex;
   if (ms.SupportsDirectPlay && (otherAudio || tp.sub >= 0)) {
     log('tracks', 'direct play cannot ' + (tp.sub >= 0 ? 'burn subtitles' : 'switch audio') + ' -> server stream');
-    return api.playbackInfo(P.itemId, ticks, { audio: tp.audio, sub: tp.sub, noDirect: true });
+    return api.playbackInfo(P.itemId, ticks, { audio: tp.audio, sub: tp.sub, noDirect: true, encode: !!P.encodeWhy });
   }
   return pi;
 }
@@ -773,6 +852,7 @@ function playNow(url: string, startSec: number, container: string): void {
   P.timesSincePlay = 0;
   app.platform.player.play(url, startSec, { container: container, aspect: videoAspect() });
   log('play', 'Play() returned in ' + (new Date().getTime() - t0) + ' ms');
+  armStartWatch();
 }
 
 function start(startSec: number): void {
@@ -801,17 +881,18 @@ function start(startSec: number): void {
         renderStatic();
       }
       loadNext(it);
+      checkRemembered(it);
       P.durSec = ticksToSec(it.RunTimeTicks);
       // segments / direct play position themselves; only progressive fallbacks need StartTimeTicks
       const ticks = activeMode() === 'segments' ? 0 : Math.floor(startSec * TICKS_PER_SEC);
-      return api.playbackInfo(P.itemId, ticks, P.sel ? serverTracks(P.sel) : undefined).then((pi) => withTracks(pi, ticks));
+      return api.playbackInfo(P.itemId, ticks, P.sel ? serverTracks(P.sel) : { encode: !!P.encodeWhy }).then((pi) => withTracks(pi, ticks));
     })
     .then((pi) => {
       if (!pi || gen !== P.gen) return;
       if (pi.ErrorCode) throw new Error(t('serverError') + ' (' + pi.ErrorCode + ')');
       const sel = P.sel!;
       const tp = serverTracks(sel);
-      const s = buildStream(P.itemId, pi, startSec, { audio: tp.audio, burnSub: tp.sub });
+      const s = buildStream(P.itemId, pi, startSec, { audio: tp.audio, burnSub: tp.sub }, !!P.encodeWhy);
       // text subtitles only once the picture runs: their download + parse must never delay Play()
       const ss = P.ms && P.sel ? find(P.ms, P.sel.sub) : null;
       if (ss && isTextSub(ss)) P.subsAfterStart = true;
@@ -1028,8 +1109,12 @@ function infoRows(): [string, string][] {
   const ms = P.ms;
   const rows: [string, string][] = [];
   const url = P.url || '';
-  rows.push(['Method', s ? s.method + (s.videoTranscode ? ' (video encoded)' : '') : P.rawUrl ? 'URL' : '-']);
+  rows.push(['Method', s ? s.method + (s.method === 'DirectPlay' ? '' : s.videoTranscode ? ' (video encoded)' : ' (video copied)') : P.rawUrl ? 'URL' : '-']);
   rows.push(['Stream mode', modeLabel() + (s ? (s.segments ? ' (segments)' : s.hls ? ' (native HLS)' : ' (progressive)') : '')]);
+  if (s && s.method !== 'DirectPlay') {
+    rows.push(['Video', (s.videoTranscode ? 'video encoded (' + (videoEncodeReasons(s) || 'no video copy') + ')' : 'video copied') +
+      (s.forcedEncode ? ' (fallback after copy failed' + (P.encodeWhy === 'remembered' ? ', remembered' : '') + ')' : '')]);
+  }
   const tr = qp(url, 'TranscodeReasons');
   rows.push(['Transcode reasons', tr || '-']);
   const streams = (ms && ms.MediaStreams) || [];
@@ -2197,6 +2282,9 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.rawTitle = (p.title as string) || '';
     P.sel = (p.sel as TrackSel) || null;
     P.ms = null;
+    P.encodeWhy = '';
+    P.encodeFor = '';
+    P.copyOk = false;
     P.subKey = '';
     P.posSec = (p.start as number) || 0;
     P.durSec = P.item ? ticksToSec(P.item.RunTimeTicks) : 0;

@@ -1,5 +1,40 @@
 # SamsungMapleFin status
 
+## 0.5.36 (BUILT, green; NOT verified on a TV yet)
+
+- **Transcoding only when needed** (the Settings -> Media playback "Transcoding" switch is gone; an old
+  stored `videoTranscode` is ignored and dropped on the next save). The server copies the H.264 video
+  when it fits what the C-series decodes and re-encodes everything else. Exact device profile for a
+  copy: H.264 high / main / baseline / constrained baseline, level <= 4.1, 8 bit, <= 1920x1088,
+  <= 30 fps (23.976 / 25 / 29.97 ok), progressive, not anamorphic, video bitrate <= min(20 Mb/s, the
+  quality limit), and above 1280 px width <= 4 reference frames. HEVC / VP9 / AV1, 10 bit, level 5.x,
+  50/60 fps, interlaced ... -> encoded (the same conditions steer the encoder: level 4.1). Direct play
+  stays off (a static file URL gave Play -1): always a server stream, with the plugin native HLS
+  (SPS constraint flags patched).
+- **Fallback:** a copied stream (DirectStream, video not re-encoded) that fails restarts ONCE at the
+  same position with a new PlaybackInfo without video copy (`EnableDirectStream=false`,
+  `AllowVideoStreamCopy=false`, also in the stream URL), through the usual restart (picture + spinner +
+  pill). Triggers: OnRenderError 1 / 2 / 4 (not 3: audio is converted anyway), OnStreamNotFound,
+  Play() = -1, or no time update 15 s after Play() returned (the first segment is warmed up before
+  Play()). Not: network errors (OnConnectionFailed / OnNetworkDisconnected), server / JS errors. While
+  the player still buffers (OnBufferingStart without Complete) the watch waits up to 45 s, a pause
+  does not count; the watch ends with the item's first time update. Logged as `fallback: video copy
+  failed (<reason>) -> transcode at N s`. Remembered per item + media source (store key
+  `encodeItems`, the last 50): the next start asks for the encode at once. Quality / track changes
+  keep the encode of the item. If the encoded stream fails too: the error as before (no loop).
+- Info panel: "Method: DirectStream (video copied)" / "Transcode (video encoded)", new row "Video":
+  `video copied` or `video encoded (<video transcode reasons>)`, plus `(fallback after copy failed)`
+  (`, remembered` when from an earlier start).
+- Tests: smoke (profile conditions, PlaybackInfo copies by default, render error on a copy -> one
+  restart at the same position without video copy, remembered, the second error -> message; error on
+  an already encoded stream -> message, no restart; start watch 15 s / buffering 45 s; quality change
+  keeps the encode; old setting dropped; settings row gone); `npm run test:tv` settings (no
+  "Transcoding" row). Golden updated (intended): settings-playback (row removed).
+- TV check: play an H.264 MKV 1080p (should copy: Info shows "video copied"), a HEVC or 10-bit file
+  (Info: "video encoded (VideoCodecNotSupported / VideoBitDepthNotSupported ...)"), and a file whose
+  copy fails (fallback restart at the same position, Settings -> Logs `fallback: video copy failed`;
+  starting it again encodes at once, Info: "(fallback after copy failed, remembered)").
+
 ## 0.5.35 (BUILT, green; NOT verified on a TV yet)
 
 - **Full-screen seek picture again, without the OSD flicker.** The video frame (and the backdrop) is

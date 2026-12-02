@@ -39,7 +39,8 @@ function thumbSrcs() { var o = []; for (var i = 0; i < 12; i++) { var e = __els[
 function ivCalled(prefix) { for (var i = __ivCalls.length - 1; i >= 0; i--) if (__ivCalls[i].indexOf(prefix) === 0) return __ivCalls[i]; return ''; }
 
 // neutral test server + bridge (no developer LAN values; the debug build may have none baked in)
-__files['SamsungMapleFin/settings.json'] = JSON.stringify({ settings: JSON.stringify({ server: 'http://jellyfin.test:8096' }) });
+// videoTranscode: the 0.5.27-0.5.35 "Transcoding" switch, stored by an older version: read harmlessly, dropped on save
+__files['SamsungMapleFin/settings.json'] = JSON.stringify({ settings: JSON.stringify({ server: 'http://jellyfin.test:8096', videoTranscode: true }) });
 SamsungMapleFin.config.bridge = 'http://bridge.test:8100';
 SamsungMapleFin.boot();
 __drain();
@@ -47,6 +48,8 @@ check(/^\d+\.\d+\.\d+$/.test(SamsungMapleFin.config.version) && SamsungMapleFin.
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 SamsungMapleFin.config.jumpSafeMs = 0;
 SamsungMapleFin.config.restartSafeMs = 0;
+check(SamsungMapleFin.config.copyStartTimeoutMs === 15000 && SamsungMapleFin.config.copyStartMaxMs === 45000, 'defaults: start watch of a copied video 15 s (45 s while buffering)');
+SamsungMapleFin.config.copyStartTimeoutMs = 0; // (the stub timers have no clock: switched on for its own checks below)
 check(SamsungMapleFin.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugin detected -> auto: plugin');
 check(SamsungMapleFin.cmd({ cmd: 'mode', text: 'segments' }) === 'segments', 'force segments mode for the next checks');
 check(called('ready') === 'ready', 'sendReadyEvent');
@@ -59,7 +62,7 @@ var __volCalls = __calls.slice(__before).join(',');
 check(__volCalls === 'vol key 0,unregist 7,mute 1,unregist 27,mute 0,unregist 27' && __vol.v === 21,
   'volume keys reaching the page: Audio plugin changes the volume / mute, keys re-given to the TV, never blocked: ' + __volCalls);
 check(top() === 'home', 'quick connect login -> home (screen=' + top() + ')');
-check(__files['SamsungMapleFin/settings.json'].indexOf('tok123') >= 0, 'token persisted via FileSystem');
+check(__files['SamsungMapleFin/settings.json'].indexOf('tok123') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('videoTranscode') < 0, 'token persisted via FileSystem; the old videoTranscode key dropped on save');
 check(__http.join('\n').indexOf('/UserViews?userId=u1') >= 0, 'views requested with userId');
 var rowHtml = __html('h-rows');
 // server images: the queue loads them into the boxes' backgrounds (dom.ts photo)
@@ -117,6 +120,14 @@ var play = called('ResumePlay ');
 check(__http.join('\n').indexOf('/videos/m1/main.m3u8?MediaSourceId=m1') >= 0 && __http.join('\n').indexOf('SegmentLength=30') >= 0, 'segments mode: main.m3u8 fetched from the server (no bridge)');
 check(play === 'ResumePlay 30 http://jellyfin.test:8096/videos/m1/hls1/main/5.ts?MediaSourceId=m1&ApiKey=tok123&runtimeTicks=3000000000', 'resume 330 s -> segment 5 @30 s: ' + play);
 check(__http.join('\n').indexOf('main.m3u8?MediaSourceId=m1&PlaySessionId=ps1&ApiKey=tok123&AudioStreamIndex=1') >= 0, 'preferred audio (pol, index 1) put into the stream URL');
+var __pi1 = ''; for (var q = 0; q < __bodies.length; q++) if (__bodies[q].indexOf('/Items/m1/PlaybackInfo') > 0) { __pi1 = __bodies[q]; break; }
+check(__pi1.indexOf('"EnableDirectPlay":false,"EnableDirectStream":true,"EnableTranscoding":true,"AllowVideoStreamCopy":true') > 0,
+  'PlaybackInfo: video copy allowed by default (no forced encode), direct play off: ' + (/"EnableDirectPlay[^}]*/.exec(__pi1) || [''])[0]);
+check(__pi1.indexOf('"Property":"VideoLevel","Value":"41"') > 0 && __pi1.indexOf('"Property":"VideoBitDepth","Value":"8"') > 0 && __pi1.indexOf('"Property":"VideoFramerate","Value":"30"') > 0 &&
+  __pi1.indexOf('"Property":"VideoProfile","Value":"high|main|baseline|constrained baseline"') > 0 && __pi1.indexOf('"Property":"VideoBitrate","Value":"20000000"') > 0 &&
+  /"ApplyConditions":\[\{"Condition":"GreaterThanEqual","Property":"Width","Value":"1281"[^\]]*\],"Conditions":\[\{"Condition":"LessThanEqual","Property":"RefFrames","Value":"4"/.test(__pi1) &&
+  __pi1.indexOf('"Property":"IsInterlaced","Value":"true"') > 0 && __pi1.indexOf('"Property":"IsAnamorphic","Value":"true"') > 0,
+  'device profile: H.264 copied only within high/main/baseline, level <= 4.1, 8 bit, <= 30 fps, <= 20 Mb/s, progressive, not anamorphic, <= 4 ref frames above 720p');
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') < 0, 'text subtitles NOT fetched before playback runs (their parse must not delay Play)');
 JCPlayer.OnBufferingComplete();
 JCPlayer.OnCurrentPlayTime(35000);
@@ -270,12 +281,8 @@ key(29443);
 check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + SamsungMapleFin.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
 check(__html('inf-rows').indexOf('Serwer') >= 0 && __html('inf-rows').indexOf('Napisy') >= 0 && __html('inf-rows').indexOf('Transkodowanie') < 0, 'settings: the first page lists the sections');
 key(29461); key(29443);
-check(__html('info').indexOf('Odtwarzanie') >= 0 && __html('inf-rows').indexOf('Transkodowanie</div>') >= 0 && __html('inf-rows').indexOf('>Tak</div>') >= 0, 'settings: OK opens "Odtwarzanie mediów" (video transcoding on by default)');
+check(__html('info').indexOf('Odtwarzanie') >= 0 && __html('inf-rows').indexOf('Transkodowanie') < 0, 'settings: OK opens "Odtwarzanie mediów" (no "Transkodowanie" row: the video is encoded only when needed)');
 check(__html('inf-rows').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
-key(29461); key(29443);
-check(__files['SamsungMapleFin/settings.json'].indexOf('"videoTranscode\\":false') >= 0, 'settings: "Transkodowanie" toggles off (persisted)');
-key(29443);
-check(__files['SamsungMapleFin/settings.json'].indexOf('"videoTranscode\\":true') >= 0, 'settings: and back on');
 key(88);
 check(__vis('info') === 'visible' && __html('inf-rows').indexOf('Transkodowanie') < 0 && __html('inf-rows').indexOf('id="inf1" class="srowf"') >= 0, 'settings: RETURN -> back to the sections (on "Odtwarzanie"): ' + __vis('info') + ' ' + __html('inf-rows').substring(0, 200));
 check(__vis('inf-prev') === 'hidden', 'settings: no subtitle sample outside the subtitles page');
@@ -519,10 +526,91 @@ __routes.shift();
 // render error 2 on a server-transcoded stream -> clear message (known VAAPI SPS limitation)
 SamsungMapleFin.cmd({ cmd: 'mode', text: 'segments' });
 key(88); key(29461); key(29461); key(29443); key(29443);
-check(top() === 'player', 'player again');
+check(top() === 'player' && desc().indexOf('Transcode') > 0, 'player again (burned-in PGS: the video is encoded): ' + desc());
+__calls = []; __http = [];
 JCPlayer.OnRenderError(2);
 __drain();
-check(top() === 'details' && __html('toast-msg').indexOf('(VAAPI)') > 0 , 'render error 2 on a re-encoded stream -> clear message: ' + __html('toast-msg'));
+check(top() === 'details' && __html('toast-msg').indexOf('(VAAPI)') > 0 && called('Play ') === '' && called('ResumePlay ') === '' && __http.join('\n').indexOf('/PlaybackInfo') < 0 && __http.join('\n').indexOf('fallback') < 0,
+  'render error 2 on a re-encoded stream -> clear message, no restart / fallback: ' + __html('toast-msg'));
+
+// ---- video copied -> encode fallback (0.5.36): plugin HLS, items with a copied H.264 video ----
+function __copyItem(id) {
+  __route(new RegExp('POST .*\\/Items\\/' + id + '\\/PlaybackInfo'), '{"PlaySessionId":"ps' + id + '","MediaSources":[{"Id":"' + id + '","Container":"mkv","SupportsDirectPlay":false,"SupportsTranscoding":true,' +
+    '"TranscodingUrl":"/videos/' + id + '/stream.ts?MediaSourceId=' + id + '&PlaySessionId=ps' + id + '&VideoCodec=h264&ApiKey=tok123","MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"},{"Index":1,"Type":"Audio","Language":"eng"}]}]}');
+  __route(new RegExp('GET .*\\/Items\\/' + id + '\\?'), '{"Id":"' + id + '","Name":"Kopia ' + id + '","Type":"Movie","RunTimeTicks":60000000000,"MediaSources":[{"Id":"' + id + '"}]}');
+}
+function __pis(id) { var o = []; for (var i = 0; i < __bodies.length; i++) if (__bodies[i].indexOf('/Items/' + id + '/PlaybackInfo') > 0) o.push(__bodies[i]); return o; }
+function __copy(b) { return b.indexOf('"EnableDirectStream":true,"EnableTranscoding":true,"AllowVideoStreamCopy":true') > 0; }
+function __enc(b) { return b.indexOf('"EnableDirectStream":false,"EnableTranscoding":true,"AllowVideoStreamCopy":false') > 0; }
+function __lastPlay() { var a = called('ResumePlay '), b = called('Play '); for (var i = __calls.length - 1; i >= 0; i--) if (__calls[i] === a || __calls[i] === b) return __calls[i]; return ''; }
+__copyItem('m7'); __copyItem('m8'); __copyItem('m9');
+SamsungMapleFin.cmd({ cmd: 'mode', text: 'auto' });
+__bodies = []; __calls = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm7', start: 90 }); __drain();
+check(top() === 'player' && __pis('m7').length === 1 && __copy(__pis('m7')[0]) && desc().indexOf('DirectStream') > 0 && __lastPlay().indexOf('ResumePlay 90 ') === 0 && __lastPlay().indexOf('AllowVideoStreamCopy') < 0,
+  'copy candidate: PlaybackInfo with video copy, DirectStream, ResumePlay 90: ' + desc() + ' / ' + __lastPlay().substring(0, 40));
+__calls = []; __http = [];
+JCPlayer.OnRenderError(2);
+check(top() === 'player' && __vis('p-spin') === 'visible' && __vis('p-busy') === 'visible', 'render error 2 on the copied video: no error, the restart transition (spinner + pill) instead');
+__drain();
+var __h7 = __http.join('\n');
+check(top() === 'player' && __pis('m7').length === 2 && __enc(__pis('m7')[1]) && __lastPlay().indexOf('ResumePlay 90 ') === 0 && __lastPlay().indexOf('AllowVideoStreamCopy=false') > 0 && desc().indexOf('Transcode') > 0,
+  'fallback: ONE restart at the same position (90 s) with a new PlaybackInfo without video copy (AllowVideoStreamCopy=false): ' + desc() + ' / ' + __lastPlay().substring(0, 40));
+check(__h7.indexOf('msg=fallback%3A%20video%20copy%20failed%20(render%20error%202)%20-%3E%20transcode%20at%2090%20s') >= 0 && /Sessions\/Playing\/Stopped[^\n]*psm7/.test(__bodies.join('\n')),
+  'fallback logged ("fallback: video copy failed (render error 2) -> transcode"), the copied session stopped on the server');
+check(__files['SamsungMapleFin/settings.json'].indexOf('encodeItems') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('m7:m7') >= 0, 'fallback remembered (item:mediaSource in the store)');
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(91000); __drainTo(5000);
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 29443 });
+check(__vis('pinfo') === 'visible' && __html('pi-v0').indexOf('Transcode (video encoded)') === 0 && __html('pi-k2') === 'Video' && __html('pi-v2').indexOf('video encoded (no video copy) (fallback after copy failed)') === 0,
+  'info panel: ' + __html('pi-v0') + ' / ' + __html('pi-k2') + ': ' + __html('pi-v2'));
+SamsungMapleFin.key({ keyCode: 88 }); __drainTo(5000);
+// a quality change keeps the forced encode of this item (OSD buttons: LEFT from "Informacje" -> "Jakość")
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 4 });
+check(__els['pb2'].className === 'obf', 'OSD: "Jakość" focused');
+key(29443); key(29461); key(29461); key(29461);
+__calls = [];
+key(29443);
+check(__pis('m7').length === 3 && __enc(__pis('m7')[2]) && __lastPlay().indexOf('AllowVideoStreamCopy=false') > 0, 'quality change during the forced encode: still no video copy');
+__sset.maxBitrateMbps = 0;
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(92000); __drainTo(5000);
+// the encoded stream fails too -> the error as before, no loop
+__calls = []; __http = [];
+JCPlayer.OnRenderError(2); __drain();
+check(top() !== 'player' && __html('toast-msg').indexOf('(VAAPI)') > 0 && __pis('m7').length === 3 && called('Play ') === '' && called('ResumePlay ') === '', 'the encoded stream fails too -> error message, no further restart: ' + __html('toast-msg'));
+// the next start of the same item asks for the encode at once
+__bodies = []; __calls = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm7', start: 0 }); __drain();
+check(__pis('m7').length === 1 && __enc(__pis('m7')[0]) && __lastPlay().indexOf('AllowVideoStreamCopy=false') > 0 && desc().indexOf('Transcode') > 0 && __http.join('\n').indexOf('failed%20before') >= 0,
+  'remembered: the next start of m7 asks for the encode at once: ' + desc());
+JCPlayer.OnRenderError(2); __drain();
+check(top() !== 'player' && __pis('m7').length === 1, 'remembered item: an error is shown at once (no fallback loop)');
+// start watch: no time update within 15 s after Play() of a copied video -> fallback; a time update ends it
+SamsungMapleFin.config.copyStartTimeoutMs = 15000;
+__bodies = []; __calls = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm8', start: 0 }); __drainTo(0); __drainTo(0);
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); __drain();
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 29443 });
+check(top() === 'player' && __pis('m8').length === 1 && __copy(__pis('m8')[0]) && desc().indexOf('DirectStream') > 0 && __html('pi-v0') === 'DirectStream (video copied)' && __html('pi-v2') === 'video copied',
+  'start watch: a time update in time -> the copy keeps playing (info: ' + __html('pi-v0') + ' / ' + __html('pi-v2') + '): ' + desc());
+SamsungMapleFin.key({ keyCode: 88 });
+key(88);
+__bodies = []; __calls = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm8', start: 0 }); __drainTo(14999);
+check(__pis('m8').length === 1, 'start watch: nothing before 15 s');
+__drainTo(15000);
+check(__pis('m8').length === 2 && __enc(__pis('m8')[1]) && __http.join('\n').indexOf('copy%20failed%20(no%20picture%2015%20s%20after%20Play)') >= 0, 'start watch: no picture 15 s after Play() -> fallback to the encode');
+__drain(); key(88);
+// slow network: the player still buffers -> the watch waits (up to 45 s) instead of falling back at 15 s
+__bodies = []; __calls = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm9', start: 0 }); __drainTo(0); __drainTo(0);
+JCPlayer.OnBufferingStart();
+__drain();
+var __hw = __http.join('\n');
+check(__pis('m9').length === 2 && __hw.indexOf('no%20picture%20after%2015%20s%2C%20still%20buffering%20-%3E%20waiting') >= 0 && __hw.indexOf('copy%20failed%20(no%20picture%2015%20s') < 0 &&
+  __hw.indexOf('copy%20failed%20(no%20picture%2045%20s%20after%20Play)') >= 0,
+  'start watch: still buffering at 15 s -> waits (no fallback at 15 s); buffering without a picture for 45 s -> fallback');
+__drain(); key(88);
+SamsungMapleFin.config.copyStartTimeoutMs = 0;
 
 // ImageViewer: 2 consecutive failures -> off for the session (plain page)
 JCIV.OnRenderError(1); __drain();

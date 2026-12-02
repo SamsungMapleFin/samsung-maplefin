@@ -4,7 +4,7 @@ import { request } from '../net';
 import { settings } from '../settings';
 import { qs } from '../util';
 import { log } from '../debug';
-import { deviceProfile, subtitleProfiles } from './profile';
+import { deviceProfile, setVideoBitrateCap, subtitleProfiles } from './profile';
 import { subMethod } from './tracks';
 
 export interface UserData {
@@ -405,12 +405,14 @@ export const api = {
   },
 
   // ---- playback ----
-  /** opt.audio / opt.sub: stream indexes (sub -1 = none); opt.noDirect: force a server stream (other audio track) */
-  playbackInfo(id: string, startTicks: number, opt?: { audio?: number; sub?: number; noDirect?: boolean }): Promise<PlaybackInfo> {
+  /** opt.audio / opt.sub: stream indexes (sub -1 = none); opt.encode: the server must re-encode the
+   *  picture (no video copy: the copy failed on the TV before). Direct play is never used (a static
+   *  file URL gave Play -1 on the TV): always a server stream, the video copied when the profile fits. */
+  playbackInfo(id: string, startTicks: number, opt?: { audio?: number; sub?: number; noDirect?: boolean; encode?: boolean }): Promise<PlaybackInfo> {
     const o = opt || {};
-    // settings.videoTranscode: the server always encodes the picture (no direct play / stream copy)
-    const enc = settings.videoTranscode;
+    const enc = !!o.encode;
     deviceProfile.SubtitleProfiles = subtitleProfiles(subMethod());
+    setVideoBitrateCap(maxBitrate());
     return call('POST', '/Items/' + id + '/PlaybackInfo' + qs({ userId: settings.userId }), {
       DeviceProfile: deviceProfile,
       UserId: settings.userId,
@@ -419,7 +421,7 @@ export const api = {
       AutoOpenLiveStream: true,
       AudioStreamIndex: o.audio,
       SubtitleStreamIndex: o.sub,
-      EnableDirectPlay: !o.noDirect && !enc,
+      EnableDirectPlay: false,
       EnableDirectStream: !enc,
       EnableTranscoding: true,
       AllowVideoStreamCopy: !enc,

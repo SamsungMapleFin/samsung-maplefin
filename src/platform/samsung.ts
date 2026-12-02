@@ -116,20 +116,20 @@ const callbacks = {
   },
   OnConnectionFailed: function () {
     T.active = false;
-    T.ev.onError(t('networkError'));
+    T.ev.onError(t('networkError'), undefined, 'network');
   },
   OnNetworkDisconnected: function () {
     T.active = false;
-    T.ev.onError(t('networkError'));
+    T.ev.onError(t('networkError'), undefined, 'network');
   },
   OnStreamNotFound: function () {
     T.active = false;
-    T.ev.onError(t('noMedia'));
+    T.ev.onError(t('noMedia'), undefined, 'notfound');
   },
   OnRenderError: function (code: number) {
     T.active = false;
     const what: { [c: string]: string } = { 1: 'containerNotSupported', 2: 'videoNotSupported', 3: 'audioNotSupported', 4: 'videoNotSupported' };
-    T.ev.onError(t(what[String(code)] || 'playerError') + ' (' + code + ')', Number(code));
+    T.ev.onError(t(what[String(code)] || 'playerError') + ' (' + code + ')', Number(code), 'render');
   },
 };
 
@@ -180,7 +180,7 @@ const player: Player = {
     enableVolumeKeys();
     if (r === -1 || r === '-1') {
       T.active = false;
-      T.ev.onError(t('playerError') + ' (Play -1)');
+      T.ev.onError(t('playerError') + ' (Play -1)', undefined, 'play');
     }
   },
   pause() {

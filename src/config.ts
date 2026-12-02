@@ -22,11 +22,16 @@ export const DEBUG_BUILD = __DEBUG__;
 
 export const config = {
   clientName: 'SamsungMapleFin',
-  version: '0.5.35',
+  version: '0.5.36',
   /** native Jump only after Play() + this (and >= 3 time updates): an early JumpForward reset the TV */
   jumpSafeMs: 5000,
   /** Stop()/restart no sooner than this after Play() */
   restartSafeMs: 3000,
+  /** a COPIED video stream with no time update this long after Play() returned (the first segment
+   *  was warmed up before) restarts once with the video encoded; 0 = no start watch */
+  copyStartTimeoutMs: 15000,
+  /** ... unless the player is still buffering (slow network) or paused: then up to this long */
+  copyStartMaxMs: 45000,
   /** default Jellyfin server: empty in release builds (server screen); the debug build injects one */
   server: __DEF_SERVER__,
   /** debug build only: the developer's bridge (remote console); empty in release builds */

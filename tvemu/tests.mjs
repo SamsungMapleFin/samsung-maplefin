@@ -115,7 +115,8 @@ export const TESTS = [
       t.expect((await t.text('info')).indexOf('Quality') >= 0, 'settings: quality row');
       t.expect((await t.text('info')).indexOf('Media Segment') >= 0, 'settings: media segments row');
       await t.shot('playback');
-      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // quality, transcode, audio, picture while seeking, autonext, segments
+      t.expect((await t.text('info')).indexOf('Transcoding') < 0, 'settings: no "Transcoding" switch (the video is encoded only when needed)');
+      await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // quality, audio, picture while seeking, autonext, segments
       await t.waitFor('segment types picker', visible('pick'));
       await t.shot('segments');
       await t.key('RETURN', 'RETURN', 'DOWN', 'ENTER', 'DOWN'); // sections -> Subtitles -> "Text size"

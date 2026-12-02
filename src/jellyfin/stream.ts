@@ -2,7 +2,7 @@
 // The URL policy is still being investigated on the real TV (chunked-encoding problems of the
 // native player), so every mode lives here and is switchable at runtime (settings.streamMode).
 import { config, type StreamMode } from '../config';
-import { settings } from '../settings';
+import { getStore, setStore, settings } from '../settings';
 import { qs, TICKS_PER_SEC } from '../util';
 import { type MediaSource, type PlaybackInfo, api, maxBitrate } from './api';
 import { log } from '../debug';
@@ -30,17 +30,70 @@ export interface StreamInfo {
   segments: boolean;
   /** the server re-encodes the video (not just remux): VAAPI output may hit TV error 2 */
   videoTranscode: boolean;
+  /** the encode was forced (AllowVideoStreamCopy=false): a copy of this item failed on the TV */
+  forcedEncode: boolean;
 }
 
-const VIDEO_REASONS = /Video(Codec|Profile|Level|BitDepth|Framerate|Resolution|Bitrate|Range)|Interlaced|Anamorphic|RefFrames|SubtitleCodec/i;
+// ContainerBitrateExceedsLimit: the server lowers VideoBitrate below the source's -> it encodes
+const VIDEO_REASONS = /Video(Codec|Profile|Level|BitDepth|Framerate|Resolution|Bitrate|Range)|Interlaced|Anamorphic|RefFrames|SubtitleCodec|ContainerBitrateExceedsLimit/i;
+
+function reasonsOf(transcodingUrl: string): string {
+  const m = /[?&]TranscodeReasons=([^&|]*)/i.exec(transcodingUrl);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+function burnsSubs(url: string): boolean {
+  // SubtitleMethod=Encode alone (without a subtitle index) burns nothing in
+  return /[?&]SubtitleMethod=Encode/i.test(url) && Number(getParam(url, 'SubtitleStreamIndex') || -1) >= 0;
+}
 
 /** true when the server must re-encode the picture (video transcode reasons or burned-in subtitles) */
 export function needsVideoEncode(transcodingUrl: string): boolean {
-  if (settings.videoTranscode && transcodingUrl) return true;
-  const m = /[?&]TranscodeReasons=([^&]*)/i.exec(transcodingUrl);
-  const reasons = m ? decodeURIComponent(m[1]) : '';
-  // SubtitleMethod=Encode alone (without a subtitle index) burns nothing in
-  return VIDEO_REASONS.test(reasons) || (/[?&]SubtitleMethod=Encode/i.test(transcodingUrl) && Number(getParam(transcodingUrl, 'SubtitleStreamIndex') || -1) >= 0);
+  return VIDEO_REASONS.test(reasonsOf(transcodingUrl)) || burnsSubs(transcodingUrl);
+}
+
+/** why the server encodes the picture of this stream (info panel): the video-side reasons */
+export function videoEncodeReasons(s: StreamInfo): string {
+  const all = reasonsOf(s.path).split(',');
+  const out: string[] = [];
+  for (let i = 0; i < all.length; i++) if (all[i] && VIDEO_REASONS.test(all[i])) out.push(all[i]);
+  if (burnsSubs(s.path)) out.push('burned-in subtitles');
+  return out.join(', ');
+}
+
+// ---- items whose copied video failed on the TV: the next start asks for an encode at once ----
+const ENCODE_KEY = 'encodeItems';
+const ENCODE_MAX = 50;
+
+function encodeList(): string[] {
+  let a: unknown;
+  try {
+    a = JSON.parse(getStore(ENCODE_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+  const out: string[] = [];
+  if (!a || typeof (a as string[]).length !== 'number') return out;
+  for (let i = 0; i < (a as string[]).length; i++) if (typeof (a as string[])[i] === 'string') out.push((a as string[])[i]);
+  return out;
+}
+
+/** a copy of this item (media source; '' = any of the item's) failed on the TV before */
+export function encodeRemembered(itemId: string, msId: string): boolean {
+  const l = encodeList();
+  for (let i = 0; i < l.length; i++) {
+    if (msId ? l[i] === itemId + ':' + msId : l[i].indexOf(itemId + ':') === 0) return true;
+  }
+  return false;
+}
+
+/** remember item + media source (most recent first, the last ENCODE_MAX) */
+export function rememberEncode(itemId: string, msId: string): void {
+  const k = itemId + ':' + msId;
+  const l = encodeList();
+  const out = [k];
+  for (let i = 0; i < l.length && out.length < ENCODE_MAX; i++) if (l[i] !== k) out.push(l[i]);
+  setStore(ENCODE_KEY, JSON.stringify(out));
 }
 
 /** set (or replace) a query parameter in a path+query string */
@@ -136,12 +189,20 @@ function applyTracks(p: string, tr: TrackParams | undefined): string {
   return p;
 }
 
-export function buildStream(itemId: string, pi: PlaybackInfo, startSec: number, tr?: TrackParams): StreamInfo | null {
+/** encode: the PlaybackInfo was asked without video copy; the stream URL says so too
+ *  (AllowVideoStreamCopy=false), whatever the server's TranscodingUrl carries */
+export function buildStream(itemId: string, pi: PlaybackInfo, startSec: number, tr?: TrackParams, encode?: boolean): StreamInfo | null {
   const s = buildStreamRaw(itemId, pi, startSec);
   if (s && s.method !== 'DirectPlay' && tr) {
     s.path = applyTracks(s.path, tr);
     s.videoTranscode = needsVideoEncode(s.path);
     s.method = s.videoTranscode ? 'Transcode' : 'DirectStream';
+  }
+  if (s && s.method !== 'DirectPlay' && encode) {
+    s.path = setParam(s.path, 'AllowVideoStreamCopy', 'false');
+    s.videoTranscode = true;
+    s.forcedEncode = true;
+    s.method = 'Transcode';
   }
   return s;
 }
@@ -162,6 +223,7 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     playerStartSec: 0,
     segments: false,
     videoTranscode: needsVideoEncode(ms.TranscodingUrl || ''),
+    forcedEncode: false,
   };
 
   if (ms.SupportsDirectPlay) {
