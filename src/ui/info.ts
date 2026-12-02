@@ -188,8 +188,9 @@ function rowInner(j: number): string {
   const value = p[1];
   return '<div class="t" style="left:16px;top:0px;width:' + (value ? 300 : 530) + 'px;height:36px">' + esc(name) + '</div>' +
     // the value's colour follows focus by a class swap (valueClass): a rebuilt row inner is invalidated
-    // from the screen origin (dom.ts flat regions), a class change only repaints the box
-    (value ? '<div id="infv' + j + '" class="' + valueClass(j) + '" style="left:322px;top:0px;width:222px;height:36px">' + esc(value) + '</div>' : '');
+    // from the screen origin (dom.ts flat regions), a class change only repaints the box. 3 px padding:
+    // right-aligned bold text lost the last glyph's overhang on the TV ("5.1 (AC3" without ")")
+    (value ? '<div id="infv' + j + '" class="' + valueClass(j) + '" style="left:322px;top:0px;width:219px;height:36px;padding-right:3px">' + esc(value) + '</div>' : '');
 }
 
 function valueClass(j: number): string {

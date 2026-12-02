@@ -170,7 +170,8 @@ function stateText(): string {
 // Static parts (titles, info) change only on show / state change; while visible, a time update
 // touches only the two time labels, the progress fill width and the knob position.
 const OY = 290; // OSD top on screen
-const TRACK = { x: 32, y: 192, w: 896, h: 6 };
+// y: 8 px above the OSD buttons (y 200): the 16 px knob stays clear of them (it overlapped at 192)
+const TRACK = { x: 32, y: 184, w: 896, h: 6 };
 /** the marker strip in the OSD: bubble at its top, knob over the track */
 const MK_Y = TRACK.y - 40;
 const KNOB_Y = 35;
