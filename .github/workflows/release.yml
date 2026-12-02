@@ -95,3 +95,26 @@ jobs:
         run: |
           gh release create "$TAG" release/*.zip release/widgetlist.xml \
             --repo "$GITHUB_REPOSITORY" --title "SamsungMapleFin $VER" --notes-file notes.md
+
+      # Tell the server plugin at once (its app-update.yml also checks hourly): push the tag name to
+      # the branch `app-release` of the plugin repository, whose push starts its app-update.yml. Needs
+      # the secret PLUGIN_DEPLOY_KEY: the private half of a read-write deploy key of
+      # SamsungMapleFin/jellyfin-plugin-samsungmaplefin. Without it this step does nothing.
+      - name: Start the plugin update
+        env:
+          KEY: ${{ secrets.PLUGIN_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::notice::PLUGIN_DEPLOY_KEY not set: the plugin picks up $TAG at its next hourly check"
+            exit 0
+          fi
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/plugin && chmod 600 ~/.ssh/plugin
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/plugin -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          d=$(mktemp -d) && cd "$d" && git init -q && git checkout -q -b app-release
+          echo "$TAG" > app-release.txt
+          git add app-release.txt
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "app release $TAG"
+          git push -q -f git@github.com:SamsungMapleFin/jellyfin-plugin-samsungmaplefin.git app-release \
+            || echo "::warning::could not start the plugin update; it picks up $TAG at its next hourly check"
+          rm -f ~/.ssh/plugin
