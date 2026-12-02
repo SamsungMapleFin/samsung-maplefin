@@ -49,45 +49,56 @@ Rules in the app:
 - `SetInitialBuffer` was not worth changing. On the TV a 5.5 MB segment arrives in ~0.85 s (~6.6 MB/s,
   traffic capture of 2026-12-01), so the default ~1 MB initial buffer costs ~150 ms.
 
-## The seek transition (app 0.5.34, `tvemu/seek-transition.mjs`, part of `npm run test:tv`)
+## The seek transition (app 0.5.35, `tvemu/seek-transition.mjs`, part of `npm run test:tv`)
 
 What goes up on **OK**, a chapter, Skip Intro or a track / quality change is set in Settings -> Media
 playback -> "Picture while seeking":
 
-| Setting | Picture | Size (box) |
-|---|---|---|
-| Video frame (default) | the real frame at the target: `GET /SamsungMapleFin/Frame/{id}.jpg?t=&w=&h=&MediaSourceId=` (plugin feature `frame-jpg`) | the video letterboxed into 960x280: 16:9 -> 498x280, 2.35:1 -> 658x280 |
-| Trickplay | the trickplay thumbnail | native (320x136 / 320x180) |
-| Backdrop | the item's (series') backdrop, else its poster | 498x280 / 186x280 |
-| None | no picture | - |
+| Setting | Picture | Size (box) | OSD |
+|---|---|---|---|
+| Video frame (default) | the real frame at the target: `GET /SamsungMapleFin/Frame/{id}.jpg?t=&w=&h=&MediaSourceId=` (plugin feature `frame-jpg`) | the video letterboxed to the full screen: 16:9 -> 960x540, 2.35:1 -> 960x408, 4:3 -> 720x540 | hidden |
+| Trickplay | the trickplay thumbnail | native (320x136 / 320x180), above the OSD | visible |
+| Backdrop | the item's (series') backdrop, else its poster | 960x540 / 360x540 | hidden |
+| None | no picture | - | visible |
 
 The frame falls back to the trickplay thumbnail when the plugin lacks `frame-jpg` or the frame did not
 load within 3 s (30 polls), then to nothing.
 
-1. Every picture is requested at exactly its box size and drawn 1:1. It sits in the free area
-   **above the OSD** (y 6..286), the spinner on its centre, the target time pill at its bottom.
-2. The picture is loaded by a detached `Image` (`preloader()` in `dom.ts`, no paint). For the video
-   frame this starts when the seek preview rests on a target for 400 ms (never per held key); the
-   backdrop is loaded at the stream start. On OK a loaded picture goes up in the key's task with the
-   spinner (its `src` and visibility together: one repaint of its box); otherwise only the spinner,
-   and the picture follows once `.complete` (polled; Maple's `onload` is unreliable), unless the
-   video got there first.
-3. Then one task (= one paint) each: the target time pill; the preview thumbnail off; the old
-   subtitle cue off (only if one is on screen); the OSD's bubble / time / state at the target. The
-   native calls (`Stop`, then `Play`/`ResumePlay`/`Jump`) run in the task after those. The test
-   makes `Stop()` block for 1.5 s and checks the order: the picture was painted before the block,
-   nothing during it, the spinner turns while the stream opens.
-4. The first time update at the target updates the OSD (its own task); then the picture + spinner,
-   the pill and the cue box come back / go off in one task each: one repaint of the picture's box.
-   No fade.
+Common to all modes:
+- Every picture is requested at exactly its box size and drawn 1:1 (never scaled).
+- It is loaded by a detached `Image` (`preloader()` in `dom.ts`, no paint). For the video frame this
+  starts when the seek preview rests on a target for 400 ms (never per held key); the backdrop is
+  loaded at the stream start. A loaded picture goes up with its `src` and visibility in one task;
+  otherwise the spinner and the pill show and the picture follows once `.complete` (polled; Maple's
+  `onload` is unreliable), unless the video got there first.
+- The native calls (`Stop`, then `Play`/`ResumePlay`/`Jump`) run in a later task. The test makes
+  `Stop()` block for 1.5 s and checks the order: the picture was painted before the block, nothing
+  during it, the spinner turns while the stream opens.
+- No fade: the picture goes off in one step at the first time update at the target.
 
-Why it looks like this (TV, 0.5.32/0.5.33): the TV repaints ~0.7 Mpx/s on the JS thread. The old
-transition showed a 320 px thumbnail scaled to 960x540 over an opaque full-screen fill and faded it out
-in 3 opacity steps: about 5 full-screen repaints (~2.6 Mpx, ~4-5 s), longer than the seek itself.
-And **Maple paints one bounding box per task**: a picture under the OSD, or a picture change in the
-same task as an OSD text change, makes one box over both, and the TV visibly cleared and redrew the
-whole OSD. So the picture never overlaps the OSD box (y 290..540) and never shares a task with an OSD
-change; `tvemu/repaint-budget.mjs` fails on any repaint that spans both.
+**Big pictures (frame, backdrop): the OSD is hidden, not covered.**
+1. On OK the OSD, the preview thumbnail and the old subtitle cue go off in the SAME task as the
+   picture, the spinner and the pill: one paint (the full screen once). When the picture is not
+   loaded yet, the OSD goes off at once and the picture follows.
+2. Nothing redraws the OSD while the picture is up: the restart's state changes do not show it
+   (`showOsd` only reacts to keys then) and hidden OSD text is not rewritten. A key brings it back.
+3. On arrival the picture, the spinner and the pill go off in one task (one paint) and the subtitles
+   come back. The OSD stays hidden until the next key.
+
+**Small pictures (trickplay, none): the OSD stays up.** The thumbnail, the spinner and the pill sit in
+the free area above the OSD (y 6..286). The OSD's own changes (preview thumbnail off, cue off, bubble /
+time / state at the target) run in tasks of their own, so no paint box spans both.
+
+Why: the TV repaints ~0.7 Mpx/s on the JS thread. The 0.5.32/0.5.33 transition showed a 320 px
+thumbnail scaled to 960x540 over an opaque full-screen fill and faded it out in 3 opacity steps: about
+5 full-screen repaints (~2.6 Mpx, ~4-5 s), longer than the seek itself. And **Maple paints one bounding
+box per task and redraws everything a repainted box overlaps**: a picture under a visible OSD, or a
+picture change in the same task as an OSD text change, made the TV visibly clear and redraw the whole
+OSD (the flicker). 0.5.34 kept every picture above the OSD; that looked odd for a video frame, so a big
+picture is full screen again, and the OSD is simply not there to be redrawn: 2 full-screen paints per
+seek (show, hide), nothing in between but the spinner and the pill. `tvemu/repaint-budget.mjs` checks
+both kinds (big: 2 paints over the picture, nothing big between them, the OSD not back by itself;
+small: no full-screen paint, none spanning the picture area and the OSD).
 
 With the server plugin, a seek stays in the running session (0.5.31) and never uses the native
 forward jump. On the TV (log of 2026-12-01), such a jump did not arrive within 3 s and was restarted anyway.

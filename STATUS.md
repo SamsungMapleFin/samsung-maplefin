@@ -1,5 +1,30 @@
 # SamsungMapleFin status
 
+## 0.5.35 (BUILT, green; NOT verified on a TV yet)
+
+- **Full-screen seek picture again, without the OSD flicker.** The video frame (and the backdrop) is
+  full screen again: the frame at the video's letterboxed size (16:9 960x540, 2.35:1 960x408, 4:3
+  720x540), the backdrop at 960x540 (poster 360x540), still requested at exactly that size and drawn
+  1:1. While such a picture is up the OSD is HIDDEN, not covered: the OSD, the preview thumbnail and
+  the old subtitle go off in the same paint as the picture, spinner and pill; nothing redraws the OSD
+  meanwhile; on arrival picture + spinner + pill go off in one paint and the OSD stays hidden until
+  the next key. Measured (emulated Maple, 2.35:1 frame): 2 paints over the picture (960x474 with the
+  OSD going off, 960x408 on arrival), only spinner steps between them, sum 859 kpx per seek.
+  Trickplay and None stay as in 0.5.34 (above the visible OSD, nothing crosses it).
+- The backdrop is also preloaded when the seek preview opens (not only at the stream start).
+- Polish "Backdrop" label: "Tło" (jellyfin-web's "Fototapeta" read oddly); `i18n/own.json`
+  "overrides" replaces a jellyfin translation for one language.
+- Tests: smoke (960xH sizes, the OSD hidden in the OK task and not re-shown on arrival, a key brings
+  it back, trickplay / none keep the OSD); `npm run test:tv` seek-transition (frame 960x408 at 0,66 in
+  one paint before the blocking Stop, OSD hidden, only spinner steps meanwhile, one paint on arrival)
+  and repaint-budget (frame / backdrop: 2 paints over the picture, nothing big between them, the OSD
+  not back by itself; trickplay / none unchanged). Goldens updated (intended): seek-transition-frame,
+  seek-transition-after.
+- TV check: seek with the preview (rest, then OK), a scene, Skip Intro: the target frame full screen
+  at once, the OSD gone (no flash), the video replaces the frame and the OSD stays away until a key;
+  Settings -> Media playback -> "Picture while seeking": Polish shows "Tło"; Trickplay / None still
+  keep the OSD up.
+
 ## 0.5.34 (BUILT, green; NOT verified on a TV yet)
 
 - **Light seek transition.** After OK (also scenes, Skip Intro, track / quality changes) the TV no

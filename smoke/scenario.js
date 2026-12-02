@@ -328,7 +328,7 @@ check(called('JumpForward') === 'JumpForward 10', 'plugin: seek +10 -> native Ju
 JCPlayer.OnCurrentPlayTime(342000);
 __calls = [];
 SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); SamsungMapleFin.key({ keyCode: 72 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(0);
-check(called('JumpForward') === 'JumpForward 240' && __html('p-state').indexOf('9:42') >= 0, 'plugin: ff x3 accelerates 60+60+120 -> one native JumpForward 240, status "Przewijanie do 9:42": ' + __html('p-state'));
+check(called('JumpForward') === 'JumpForward 240' && __html('p-busyt').indexOf('9:42') >= 0, 'plugin: ff x3 accelerates 60+60+120 -> one native JumpForward 240, pill "Przewijanie do 9:42" (the OSD is hidden under the full-screen frame): ' + __html('p-busyt'));
 __drain();
 check(called('ResumePlay ').indexOf('ResumePlay 582 ') === 0 && called('ResumePlay ').indexOf('StartTimeTicks') < 0, 'forward jump had no effect after 3 s -> restart at 582 s via ResumePlay: ' + called('ResumePlay '));
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(583000); __drain();
@@ -348,32 +348,33 @@ SamsungMapleFin.key({ keyCode: 4 }); __drainTo(0); SamsungMapleFin.key({ keyCode
 check(framesLoaded() === __f0, 'held LEFT: no video frame requested per key (' + (framesLoaded() - __f0) + ')');
 __drainTo(400);
 var __fr = __preloads[__preloads.length - 1];
-check(framesLoaded() === __f0 + 1 && __fr.indexOf('http://jellyfin.test:8096/SamsungMapleFin/Frame/m1.jpg?t=553&w=614&h=280&MediaSourceId=m1&ApiKey=tok123') === 0,
-  'preview rests 400 ms: ONE frame request at the target, letterboxed into the area above the OSD: 614x280 (trickplay aspect): ' + __fr);
+check(framesLoaded() === __f0 + 1 && __fr.indexOf('http://jellyfin.test:8096/SamsungMapleFin/Frame/m1.jpg?t=553&w=960&h=438&MediaSourceId=m1&ApiKey=tok123') === 0,
+  'preview rests 400 ms: ONE frame request at the target, letterboxed full screen: 960x438 (trickplay aspect): ' + __fr);
+check(__vis('p-osd') === 'visible', 'the OSD is up during the preview');
 SamsungMapleFin.key({ keyCode: 29443 });
 var __c0 = __calls.join(',');
-check(__vis('p-xfi') === 'visible' && __els['p-xfi']._src === __fr && __els['p-xfi']._attr.width === '614' && __els['p-xfi']._attr.height === '280' && __els['p-xf'].style.left === '173px' && __els['p-xf'].style.top === '6px' && __vis('p-xf') !== 'hidden' &&
-  __vis('p-spin') === 'visible' && __vis('p-busy') !== 'visible' && __c0.indexOf('Stop') < 0 && __c0.indexOf('Play') < 0,
-  'OK: the prefetched frame (614x280 at 173,6: above the OSD, not scaled) + spinner up at once (the pill in a paint of its own); native Stop / Play only in a later task (Maple paints first): ' + xfState() + ' / ' + __c0);
-check(framesLoaded() === __f0 + 1, 'OK: no second frame request (prefetched)');
-check(__vis('p-bub') === 'visible' && __vis('p-thumb') === 'visible', 'OK: nothing inside the OSD box changes in the key task (one paint above the OSD only): bubble ' + __vis('p-bub') + ', thumb ' + __vis('p-thumb'));
-__drainTo(0);
 var __busy = __html('p-busyt');
-check(__vis('p-busy') === 'visible', 'next task: the target time pill');
-check(__vis('p-bub') === 'hidden' && __vis('p-thumb') === 'hidden', 'next tasks: the OSD at the target (bubble off), preview thumbnail off: bubble ' + __vis('p-bub') + ', thumb ' + __vis('p-thumb'));
+check(__vis('p-xfi') === 'visible' && __els['p-xfi']._src === __fr && __els['p-xfi']._attr.width === '960' && __els['p-xfi']._attr.height === '438' && __els['p-xf'].style.left === '0px' && __els['p-xf'].style.top === '51px' && __vis('p-xf') !== 'hidden' &&
+  __vis('p-spin') === 'visible' && __vis('p-busy') === 'visible' && __c0.indexOf('Stop') < 0 && __c0.indexOf('Play') < 0,
+  'OK: the prefetched frame full screen (960x438 at 0,51, not scaled) + spinner + pill in the key task (one paint); native Stop / Play only in a later task (Maple paints first): ' + xfState() + ' / ' + __c0);
+check(framesLoaded() === __f0 + 1, 'OK: no second frame request (prefetched)');
+check(__vis('p-osd') === 'hidden' && __vis('p-thumb') === 'hidden', 'OK: the OSD and the preview thumbnail off in the SAME task (hidden, not covered: no OSD redrawn under the picture): osd ' + __vis('p-osd') + ', thumb ' + __vis('p-thumb'));
+__drainTo(0);
+check(__vis('p-osd') === 'hidden', 'the OSD stays hidden in the following tasks (no showOsd by the restart)');
 __drainTo(5000); // (not __drain: that would also fire the transition's 90 s safety timeout)
 check(called('JumpBackward') === '' && __calls.join(',').indexOf('Stop') >= 0 && called('ResumePlay ').indexOf('ResumePlay 553 ') === 0 && __busy.indexOf('9:13') >= 0,
   'backward: Stop + immediate restart at 553 s, busy "Przewijanie do 9:13…": ' + __calls.join(',').substring(0, 60) + ' / ' + __busy + ' / ' + called('ResumePlay ').substring(0, 20));
 check(__vis('p-xfi') === 'visible', 'frame stays up until the video is at the target');
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(554000); __drainTo(0);
-check(__vis('p-xfi') !== 'visible' && __vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden', 'first time update at the target: frame, spinner and pill off in ONE step (no fade; the task after the time update, which updates the OSD): ' + xfState());
+check(__vis('p-xfi') !== 'visible' && __vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden', 'first time update at the target: frame, spinner and pill off in ONE step (no fade; the task after the time update): ' + xfState());
+check(__vis('p-osd') === 'hidden', 'arrival: the OSD is NOT re-shown (it comes back with the next key)');
 check(__http.join('\n').indexOf('seek%20frame%20up%20') >= 0 && __http.join('\n').indexOf('fading') < 0, 'logged "seek frame up N ms" (no fade)');
 __drainTo(5000);
 // no rest before OK (a quick LEFT + OK): the frame is requested at OK, not shown until loaded; meanwhile spinner + pill only
 __imgHold = /\/Frame\//; __calls = [];
 SamsungMapleFin.key({ keyCode: 4 }); SamsungMapleFin.key({ keyCode: 29443 });
-check(__vis('p-xfi') !== 'visible' && __vis('p-xti') !== 'visible' && __vis('p-spin') === 'visible' && /Frame\/m1\.jpg\?t=544&/.test(__preloads[__preloads.length - 1]),
-  'OK without a rest: frame requested at OK, not loaded yet -> only spinner + pill: ' + xfState() + ' / ' + __preloads.slice(-3).join(' ; ').replace(/http:\/\/jellyfin.test:8096/g, ''));
+check(__vis('p-xfi') !== 'visible' && __vis('p-xti') !== 'visible' && __vis('p-spin') === 'visible' && __vis('p-busy') === 'visible' && __vis('p-osd') === 'hidden' && /Frame\/m1\.jpg\?t=544&/.test(__preloads[__preloads.length - 1]),
+  'OK without a rest: frame requested at OK, not loaded yet -> OSD off at once, only spinner + pill: ' + xfState() + ' / ' + __preloads.slice(-3).join(' ; ').replace(/http:\/\/jellyfin.test:8096/g, ''));
 __drainTo(0);
 check(__calls.join(',').indexOf('Stop') >= 0 && __vis('p-xfi') !== 'visible', 'native calls go ahead while the frame loads');
 __imgHold = null; __drainTo(100);
@@ -398,7 +399,10 @@ var __xt = __els['p-xt'].style;
 check(framesLoaded() === __f0 && __vis('p-xti') === 'visible' && __vis('p-xfi') !== 'visible' && __els['p-xti']._src.indexOf('/Trickplay/m1/320/52.jpg?') > 0 &&
   __els['p-xti']._attr.width === '320' && __els['p-xti']._attr.height === '146' && __xt.left === '320px' && __xt.top === '73px',
   'plugin without frame-jpg: no frame request, trickplay thumbnail 320x146 centred above the OSD (320,73): ' + xfState() + ' at ' + __xt.left + ',' + __xt.top);
-JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(525000); __drainTo(5000);
+check(__vis('p-osd') === 'visible', 'trickplay (small, above the OSD): the OSD stays up');
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(525000); __drainTo(0);
+check(__vis('p-osd') === 'visible', 'trickplay: the OSD is up after the arrival');
+__drainTo(5000);
 SamsungMapleFin.streamEnv.pluginFrame = true;
 // setting "trickplay": the thumbnail even with frame-jpg
 __sset.seekPicture = 'trickplay'; __f0 = framesLoaded();
@@ -411,15 +415,16 @@ SamsungMapleFin.key({ keyCode: 4 }); __drainTo(400); SamsungMapleFin.key({ keyCo
 check(__vis('p-xfi') !== 'visible' && __vis('p-xti') !== 'visible' && __vis('p-spin') === 'visible' && framesLoaded() === __f0, 'mode none: no picture, spinner: ' + xfState());
 __drainTo(100);
 check(__vis('p-xfi') !== 'visible' && __vis('p-xti') !== 'visible' && __vis('p-busy') === 'visible' && __calls.join(',').indexOf('Stop') >= 0, 'mode none: still no picture after the native calls, pill up');
-JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(505000); __drainTo(5000);
-check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden', 'mode none: arrival clears spinner + pill');
-// "backdrop": the item's backdrop requested at 498x280 (no scaling), up at OK
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(505000); __drainTo(0); __drainTo(0);
+check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden' && __vis('p-osd') === 'visible', 'mode none: arrival clears spinner + pill, the OSD stayed up');
+__drainTo(5000);
+// "backdrop": the item's backdrop requested at 960x540 (no scaling), up at OK, OSD hidden
 __sset.seekPicture = 'backdrop';
 SamsungMapleFin.key({ keyCode: 4 }); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(100);
-check(__vis('p-xfi') === 'visible' && __els['p-xfi']._src.indexOf('http://jellyfin.test:8096/Items/m1/Images/Backdrop/0?fillWidth=498&fillHeight=280') === 0 && __els['p-xfi']._attr.width === '498' && __els['p-xfi']._attr.height === '280',
-  'mode backdrop: the backdrop requested at its box 498x280 (above the OSD): ' + xfState());
+check(__vis('p-xfi') === 'visible' && __els['p-xfi']._src.indexOf('http://jellyfin.test:8096/Items/m1/Images/Backdrop/0?fillWidth=960&fillHeight=540') === 0 && __els['p-xfi']._attr.width === '960' && __els['p-xfi']._attr.height === '540' && __vis('p-osd') === 'hidden',
+  'mode backdrop: the backdrop full screen at 960x540, the OSD hidden: ' + xfState());
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(495000); __drainTo(5000);
-check(__vis('p-xfi') !== 'visible', 'mode backdrop: off on arrival');
+check(__vis('p-xfi') !== 'visible' && __vis('p-osd') === 'hidden', 'mode backdrop: off on arrival, the OSD not re-shown');
 __sset.seekPicture = 'frame';
 __drain();
 // quality during playback: OSD -> DOWN -> RIGHT x2 "Jakość" -> OK: the BITRATES (current one marked) -> 8 Mb/s:
@@ -437,7 +442,9 @@ check(__vis('pick') === 'hidden' && __files['SamsungMapleFin/settings.json'].ind
 check(/\/Items\/m1\/PlaybackInfo[^\n]*"MaxStreamingBitrate":8000000/.test(__bodies.join('\n')) && __qp.indexOf('ResumePlay 495 ') === 0 && __qp.indexOf('MaxStreamingBitrate=8000000') > 0,
   'quality change: restart at the position (495 s) with a new PlaybackInfo and MaxStreamingBitrate=8000000 in the stream: ' + __qp.substring(0, 40) + ' / ' + (/MaxStreamingBitrate=\d+/.exec(__qp) || [''])[0]);
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(496000); __drainTo(5000);
-check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden', 'quality restart: transition ends with the first time update');
+check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden' && __vis('p-osd') === 'hidden', 'quality restart (frame mode): transition ends with the first time update, the OSD stays hidden');
+SamsungMapleFin.key({ keyCode: 31 });
+check(__vis('p-osd') === 'visible', 'a key brings the OSD back');
 __sset.maxBitrateMbps = 0;
 __drain();
 

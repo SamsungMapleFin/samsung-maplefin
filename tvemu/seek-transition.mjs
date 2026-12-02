@@ -5,12 +5,12 @@
 // EMU_STILL keeps the stand-in video picture as it is (its own full-screen repaints on Stop / Play
 // are not the app's).
 // Checks ("picture while seeking" = video frame, the default): the preview rest prefetched the
-// target's frame; the frame (native 658x280 for this 2.35:1 film, in the free area ABOVE the OSD, no
-// full-screen fill) + spinner are PAINTED before the blocking Stop() starts; nothing paints during the
-// block; the spinner animates while the stream opens; the first time update at the target hides the
-// frame in ONE repaint of its box (no fade). No repaint ever spans the picture area and the OSD box
-// (y >= 290) together: Maple paints one bounding box per task, and such a box redrew the whole OSD
-// on the TV (flicker). Timeline: out/seek-transition.txt
+// target's frame; the frame (native 960x408 for this 2.35:1 film, full screen, letterboxed, drawn
+// 1:1) + spinner + pill go up in ONE paint together with the OSD being HIDDEN (hidden, not covered:
+// a picture under a visible OSD made the TV redraw the OSD = flicker), BEFORE the blocking Stop();
+// nothing paints during the block; while the picture is up only the spinner turns (no OSD repaint);
+// the first time update at the target hides it in ONE paint (no fade) and the OSD stays hidden.
+// Timeline: out/seek-transition.txt
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url).pathname;
@@ -79,20 +79,21 @@ export const SEEK_TRANSITION = {
       out('paints before the block: ' + fmt(before, tOk));
       out('paints during the block: ' + (during.length ? fmt(during, tOk) : 'none'));
       out('paints while the stream opens (first 8): ' + fmt(after.slice(0, 8), tOk));
-      // the frame's box: 658x280 at (151,6) (m2 is 1920x818, letterboxed into 960x280 above the OSD, drawn 1:1)
-      const BOX = { x: 151, y: 6, w: 658, h: 280 };
-      const OSD_Y = 290;
-      const crosses = (u) => u.y < OSD_Y - 4 && u.y + u.h > OSD_Y;
+      // the frame's box: 960x408 at (0,66) (m2 is 1920x818, letterboxed to the full screen, drawn 1:1)
+      const BOX = { x: 0, y: 66, w: 960, h: 408 };
+      const small = (u) => u.w * u.h <= 640 * 53; // the spinner (48x48) / the pill (640x52)
       const covers = (u) => u.x <= BOX.x && u.y <= BOX.y && u.x + u.w >= BOX.x + BOX.w && u.y + u.h >= BOX.y + BOX.h;
       const full = (u) => u.w >= 960 && u.h >= 540;
       const src = String(await t.eval('var e = document.getElementById("p-xfi"); return e.getAttribute("src") + " " + e.getAttribute("width") + "x" + e.getAttribute("height");'));
       out('picture: ' + src.replace(/ApiKey=[^& ]*/, 'ApiKey=…'));
-      t.expect(/\/SamsungMapleFin\/Frame\/m2\.jpg\?t=\d+&w=658&h=280&MediaSourceId=ms1&/.test(src) && / 658x280$/.test(src), 'the plugin video frame at its box size 658x280 (not scaled)');
-      t.expect(before.some(covers), 'the target frame was painted BEFORE the blocking Stop()');
-      t.expect(!before.some(full), 'no full-screen repaint before the block (no opaque fill, no full-screen box toggled)');
-      t.expect(!before.some(crosses), 'no repaint spans the picture area and the OSD (the OSD is not redrawn under the picture)');
+      t.expect(/\/SamsungMapleFin\/Frame\/m2\.jpg\?t=\d+&w=960&h=408&MediaSourceId=ms1&/.test(src) && / 960x408$/.test(src), 'the plugin video frame at its full-screen box 960x408 (not scaled)');
+      t.expect(before.filter(covers).length === 1, 'the target frame was painted BEFORE the blocking Stop(), in ONE paint (' + before.filter(covers).length + ')');
+      t.expect(before.filter((u) => !covers(u) && !small(u)).length === 0, 'no other big repaint before the block (the OSD is hidden in the same paint, not redrawn later)');
+      t.expect((await t.eval('return document.getElementById("p-osd").style.visibility;')) === 'hidden', 'the OSD is hidden while the full-screen frame is up');
       t.expect(during.length === 0, 'nothing paints while Stop() blocks the JS thread (the frame is the still picture)');
-      const spins = after.filter((u) => u.x === 456 && u.y === 122); // the spinner: centre of the area above the OSD
+      const spins = after.filter((u) => u.x === 456 && u.y === 122); // the spinner (its fixed place)
+      t.expect(after.filter((u) => !small(u) && !full(u)).length === 0 && after.filter(full).length <= 1,
+        'while the picture is up: only spinner steps (and the stand-in Stop / Play) repaint, never the OSD');
       t.expect(spins.length >= 8, 'the spinner turns while the stream opens (' + spins.length + ' steps in ' + (tHeld - s1) + ' ms)');
       t.expect((await t.eval('return [document.getElementById("p-xfi").style.visibility, document.getElementById("p-spin").style.visibility, document.getElementById("p-busy").style.visibility].join(",");')) === 'visible,visible,visible',
         'frame, spinner and target pill up while the stream opens');
@@ -104,9 +105,8 @@ export const SEEK_TRANSITION = {
       const rel = updates(tRel, tRel + 1500);
       out('after release: ' + fmt(rel.filter((u) => u.w * u.h >= 10000), tRel));
       const hides = rel.filter(covers);
-      t.expect(hides.length === 1, 'the frame is hidden in ONE repaint of its box, no fade (' + hides.length + ' paints over the box)');
-      t.expect(!rel.some(full), 'no full-screen repaint on arrival');
-      t.expect(!rel.some(crosses) && !after.some(crosses), 'no repaint spans the picture area and the OSD while the stream opens / on arrival');
+      t.expect(hides.length === 1, 'the frame is hidden in ONE repaint, no fade (' + hides.length + ' paints over the box)');
+      t.expect((await t.eval('return document.getElementById("p-osd").style.visibility;')) === 'hidden', 'arrival: the OSD is not re-shown (the next key brings it)');
       const p = Number((/^player \w+ (\d+)\//.exec(await t.eval(desc)) || [0, -1])[1]);
       t.expect(Math.abs(p - target) < 15, 'playing at the target (' + p + ' s, asked ' + bub + ')');
       await t.shot('after');

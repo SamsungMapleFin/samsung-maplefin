@@ -1,7 +1,7 @@
 // check-css: skip (dev / test only, never bundled for the TV)
 // Images of the fixture "server" (screen gallery, tvemu fake Jellyfin): open-movie posters and stills
 // from gallery/media (CREDITS.md), pre-sized to what the app requests. path = "/Items/<id>/Images/...",
-// a trickplay thumbnail or a plugin video frame (sintel-still2-658x280: m2's 2.35:1 frame size)
+// a trickplay thumbnail or a plugin video frame (sintel-still2-960x408: m2's 2.35:1 full-screen frame size)
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 const dir = new URL('./media/', import.meta.url).pathname;

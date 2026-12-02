@@ -120,6 +120,8 @@ const P = {
   /** next episode of the series (loaded once per item; '' = none / not known) */
   nextId: '',
   nextFor: '',
+  /** inside the screen's key handler (showOsd may then end a transition's hidden OSD) */
+  inKey: false,
 };
 
 /** like the server's default MaxResumePct: from here on a stop counts as watched */
@@ -238,6 +240,7 @@ function ensureRoot(): void {
 
 /** titles, icon, state, stream info: on show / state change only */
 function renderStatic(): void {
+  if (!P.osdVisible) return; // hidden: nothing to repaint (showOsd renders it)
   const tt = titles();
   setText(byId('p-sub2'), tt[1]);
   setText(byId('p-title'), tt[0]);
@@ -341,6 +344,9 @@ function osdButtonsKey(k: Key): boolean {
 }
 
 function showOsd(ms?: number): void {
+  // a big seek picture hid the OSD: only a key brings it back (not a state change of the restart)
+  if (XF.osdOff && !P.inKey) return;
+  XF.osdOff = false;
   const was = P.osdVisible;
   P.osdVisible = true;
   updateOsd();
@@ -1510,14 +1516,19 @@ function thRelease(): void {
 // - nothing animates while the JS thread is blocked: during a blocking native call the screen is a
 //   still picture on purpose (not a half-updated OSD).
 // The TV repaints ~0.7 Mpx/s ON the JS thread (docs/PERFORMANCE.md), so the picture is never scaled,
-// never faded (each opacity step = one more repaint of its box) and has no full-screen fill: showing
-// and hiding it repaint just its box (trickplay 320x136 = 44 kpx; a 2.35:1 frame 658x280 = 184 kpx).
-// It lives in the free area ABOVE the OSD (y 6..286): Maple redraws everything a repainted box
-// overlaps, and a picture under the OSD made the OSD visibly clear and redraw (TV, 0.5.32/33).
-//   frame     the real video frame (plugin 'frame-jpg') letterboxed into 960x280 at its exact size;
-//             prefetched while the preview rests on a target; fallback: trickplay, then nothing
-//   trickplay the trickplay thumbnail at its native size
-//   backdrop  the item's (series') backdrop at 498x280, else its poster at 186x280
+// never faded (each opacity step = one more repaint of its box) and has no full-screen fill.
+// Maple paints one bounding box per task and redraws everything a repainted box overlaps: a picture
+// under a visible OSD made the OSD visibly clear and redraw (TV, 0.5.32/33). So:
+//   BIG pictures (frame, backdrop) are full screen and the OSD is HIDDEN while they are up: the OSD
+//   off + picture (+ spinner, pill) in ONE task, all off again in one task on arrival (2 full-screen
+//   paints per seek); the OSD comes back with the next key, not by itself
+//   SMALL ones (trickplay, none) stay in the free area ABOVE the visible OSD (y 6..286), the OSD's
+//   own changes in tasks of their own (no paint box spans both)
+//   frame     the real video frame (plugin 'frame-jpg') letterboxed to the full screen at its exact
+//             size (2.35:1 -> 960x408); prefetched while the preview rests on a target; fallback:
+//             trickplay, then nothing
+//   trickplay the trickplay thumbnail at its native size, above the OSD
+//   backdrop  the item's (series') backdrop at 960x540, else its poster at 360x540
 //   none      spinner + pill only, over whatever the video plane shows
 const XF_SPIN_MS = 90;
 const XF_MAX_MS = 90000;
@@ -1530,8 +1541,8 @@ const XF_WAIT_MS = 3000;
 const XF_AREA = { y: 6, h: 280 };
 /** the wait pill: at the bottom of that area (on the picture), clear of the OSD */
 const BUSY_Y = XF_AREA.y + XF_AREA.h - 52 - 6;
-/** boxes before the item's sizes are known: a 16:9 picture, a 320x136 thumbnail */
-const XF_DEF = { x: 231, y: XF_AREA.y, w: 498, h: XF_AREA.h };
+/** boxes before the item's sizes are known: a 16:9 full-screen picture, a 320x136 thumbnail */
+const XF_DEF = { x: 0, y: 0, w: 960, h: 540 };
 const XT_DEF = { x: 320, y: XF_AREA.y + 72, w: 320, h: 136 };
 
 interface XfPic {
@@ -1552,6 +1563,10 @@ const XF = {
   osd: [] as ReturnType<typeof setTimeout>[],
   /** the old cue was on screen and is hidden for the transition */
   subHid: false,
+  /** this transition has a big (full-screen) picture: the OSD is hidden, not re-shown on arrival */
+  big: false,
+  /** the OSD was hidden by the transition and no key has brought it back (showOsd refuses others) */
+  osdOff: false,
   end: 0 as unknown as ReturnType<typeof setTimeout>,
   frame: 0,
   spin: 0 as unknown as ReturnType<typeof setInterval>,
@@ -1581,7 +1596,8 @@ function xfSpinTick(): void {
   if (sp) sp.style.backgroundPosition = -XF.frame * 48 + 'px 0px';
 }
 
-const even = (v: number) => 2 * Math.round(v / 2);
+/** even, never above v (the picture never bigger than the video's area) */
+const even = (v: number) => 2 * Math.floor(v / 2);
 
 /** media source of the running stream */
 function msId(): string {
@@ -1592,20 +1608,15 @@ function xfFrameOk(): boolean {
   return streamEnv.pluginFrame && !!P.itemId && !P.rawUrl && !!msId() && XF.frameFails < 2;
 }
 
-/** the frame's size = the video letterboxed into the free area above the OSD (960x280: 16:9 ->
- *  498x280, 2.35:1 -> 658x280); the server renders it at exactly that size, the TV draws it 1:1 */
+/** the frame's size = the video letterboxed to the full screen (16:9 -> 960x540, 2.35:1 ->
+ *  960x408, 4:3 -> 720x540); the server renders it at exactly that size, the TV draws it 1:1 */
 function frameBox(): { x: number; y: number; w: number; h: number } {
   const tr = P.trick ? P.trick.info : null;
   const a = videoAspect() || (tr && tr.Width && tr.Height ? tr.Width / tr.Height : 16 / 9);
-  return fitBox(a);
-}
-
-/** aspect a letterboxed into the free area, centred */
-function fitBox(a: number): { x: number; y: number; w: number; h: number } {
-  const wide = a >= 960 / XF_AREA.h;
-  const w = wide ? 960 : Math.min(960, even(XF_AREA.h * a));
-  const h = wide ? Math.min(XF_AREA.h, even(960 / a)) : XF_AREA.h;
-  return { x: Math.round((960 - w) / 2), y: XF_AREA.y + Math.round((XF_AREA.h - h) / 2), w: w, h: h };
+  const wide = a >= 16 / 9;
+  const w = wide ? 960 : Math.min(960, even(540 * a));
+  const h = wide ? Math.min(540, even(960 / a)) : 540;
+  return { x: Math.round((960 - w) / 2), y: Math.round((540 - h) / 2), w: w, h: h };
 }
 
 function frameUrl(t: number, w: number, h: number): string {
@@ -1630,13 +1641,11 @@ function xfPic(t: number, mode?: string): XfPic | null {
     return { kind: 'trickplay', url: trickUrl(thIdx(t)), big: false, x: Math.round((960 - w) / 2), y: XF_AREA.y + Math.round((XF_AREA.h - h) / 2), w: w, h: h };
   }
   if (m === 'backdrop' && P.item) {
-    // requested at exactly the box size (fillWidth / fillHeight): 16:9 backdrop, else the 2:3 poster
-    const b = fitBox(16 / 9);
-    const bd = backdropUrl(P.item, b.w, b.h);
-    if (bd) return { kind: 'backdrop', url: bd, big: true, x: b.x, y: b.y, w: b.w, h: b.h };
-    const pb = fitBox(2 / 3);
-    const po = posterUrl(P.item, pb.w, pb.h);
-    if (po) return { kind: 'backdrop', url: po, big: true, x: pb.x, y: pb.y, w: pb.w, h: pb.h };
+    // requested at exactly the box size (fillWidth / fillHeight): the backdrop, else the 2:3 poster
+    const bd = backdropUrl(P.item, 960, 540);
+    if (bd) return { kind: 'backdrop', url: bd, big: true, x: 0, y: 0, w: 960, h: 540 };
+    const po = posterUrl(P.item, 360, 540);
+    if (po) return { kind: 'backdrop', url: po, big: true, x: 300, y: 0, w: 360, h: 540 };
   }
   return null;
 }
@@ -1690,6 +1699,12 @@ function xfPrepare(): void {
 /** seek preview moved: request the target's video frame once the preview rests (never per held key) */
 function xfWant(): void {
   clearTimeout(XF.rest);
+  if (P.seekTarget >= 0 && settings.seekPicture === 'backdrop') {
+    // one picture per item (loaded at the stream start; the setting may have changed since)
+    const bp = xfPic(P.seekTarget);
+    if (bp && bp.kind === 'backdrop') XF.bpre.set(bp.url);
+    return;
+  }
   if (P.seekTarget < 0 || settings.seekPicture !== 'frame' || !xfFrameOk()) return;
   XF.rest = setTimeout(function () {
     if (P.seekTarget < 0) return;
@@ -1759,15 +1774,22 @@ function xfShow(target: number): void {
     XF.shownEl = null;
   }
   XF.want = null;
-  if (pic && !XF.shownEl) xfWantPic(pic);
   clearTimeout(XF.end);
   XF.closing = false;
-  // everything inside the OSD box in a task (= a paint) of its own: Maple repaints ONE bounding box
-  // per paint, so the picture (above the OSD) and the OSD's changes in the same task made one big
-  // box over both, and the TV redrew the whole OSD (it flickered)
-  // (and inside the OSD, each part in its own task too: three small boxes, not one over the OSD)
   xfOsdClear();
-  XF.osd = [setTimeout(xfPill, 0), setTimeout(xfOsdThumb, 0), setTimeout(xfOsdSub, 0), setTimeout(xfOsd, 0)];
+  XF.big = !!pic && pic.big;
+  if (XF.big) {
+    // full screen: the OSD, the preview thumbnail and the old cue off, the pill on, in THIS task with
+    // the picture (when it is loaded; else it follows): one full-screen paint, no OSD redrawn under it
+    xfOsdOff();
+    if (P.seekPending) renderBusy();
+  } else {
+    // above the visible OSD: everything inside the OSD box in a task (= a paint) of its own (Maple
+    // repaints ONE bounding box per paint: the picture + an OSD change in one task made one box over
+    // both and the TV redrew the whole OSD), each part in its own task (small boxes)
+    XF.osd = [setTimeout(xfPill, 0), setTimeout(xfOsdThumb, 0), setTimeout(xfOsdSub, 0), setTimeout(xfOsd, 0)];
+  }
+  if (pic && !XF.shownEl) xfWantPic(pic);
   if (!XF.on) {
     XF.on = true;
     XF.shownAt = new Date().getTime();
@@ -1776,6 +1798,22 @@ function xfShow(target: number): void {
     XF.spin = setInterval(xfSpinTick, XF_SPIN_MS);
   }
   XF.guard = setTimeout(xfHide, XF_MAX_MS); // never stuck over the video
+}
+
+/** a big picture: OSD (hideOsd refuses while a seek is pending), preview thumbnail and cue off */
+function xfOsdOff(): void {
+  XF.osdOff = true;
+  clearTimeout(P.osdTimer);
+  if (P.osdVisible) {
+    P.osdVisible = false;
+    osdFocusBar();
+    vis(byId('p-osd'), false);
+  }
+  thHide();
+  if (P.cueIdx >= 0) {
+    XF.subHid = true;
+    vis(byId('p-sub'), false);
+  }
 }
 
 function xfOsdClear(): void {
@@ -1815,7 +1853,8 @@ function xfSubBack(): void {
 }
 
 /** the video is at the target (called in the time update, which updates the OSD): spinner, picture
- *  and pill off in ONE step, in the next task (a paint above the OSD only) */
+ *  and pill off in ONE step, in the next task (small picture: a paint above the OSD only, then the
+ *  pill, then the cue box; big: all in that one task, the OSD stays hidden until a key) */
 function xfEnd(): void {
   if (!XF.on) return;
   const now = new Date().getTime();
@@ -1830,6 +1869,13 @@ function xfEnd(): void {
   clearTimeout(XF.poll);
   xfOsdClear();
   clearTimeout(XF.end);
+  if (XF.big) {
+    XF.end = setTimeout(function () {
+      xfHide(); // (+ the cue box)
+      renderBusy();
+    }, 0);
+    return;
+  }
   // picture + spinner, then the pill, then the cue box (inside the OSD): a task (= a paint) each
   XF.end = setTimeout(function () {
     xfHide(true);
@@ -1847,6 +1893,7 @@ function xfEnd(): void {
 function xfHide(keepSub?: boolean): void {
   XF.on = false;
   XF.closing = false;
+  XF.osdOff = false;
   XF.want = null;
   xfOsdClear();
   clearTimeout(XF.end);
@@ -1898,10 +1945,11 @@ function seekArrived(): void {
   P.seekPending = false;
   log('perf', 'seek: OK -> first frame at the new position ' + (new Date().getTime() - P.seekOkT0) + ' ms (' + P.seekHow + ')');
   thHide();
+  const big = XF.big && !P.osdVisible; // the OSD stays hidden (it comes back with the next key)
   xfEnd();
   renderStatic();
   renderBusy();
-  showOsd();
+  if (!big) showOsd();
 }
 
 /** OK: ONE seek to the preview target */
@@ -2059,6 +2107,80 @@ function endWatched(played: boolean): void {
   else back();
 }
 
+/** the player screen's keys (inside P.inKey) */
+function playerKey(k: Key): boolean {
+  if (P.osdFocus === 'btns' && P.osdVisible && P.seekTarget < 0 && osdButtonsKey(k)) return true;
+  if (P.msegAsk >= 0 && P.seekTarget < 0 && (k === 'enter' || k === 'back')) {
+    // "Skip ..." prompt: OK skips, RETURN only dismisses it
+    const i = P.msegAsk;
+    if (k === 'enter') {
+      log('segments', 'skip ' + P.msegs[i].type + ' (OK)');
+      skipSegment(i);
+    } else hideSkipPrompt();
+    return true;
+  }
+  switch (k) {
+    case 'enter':
+      if (P.seekTarget >= 0) {
+        rearmSegments(P.seekTarget);
+        commitSeek();
+        return true;
+      }
+      togglePause();
+      if (P.state !== 'paused') showOsd();
+      return true;
+    case 'pause':
+      togglePause();
+      if (P.state !== 'paused') showOsd();
+      return true;
+    case 'play':
+      if (P.state === 'paused') togglePause();
+      else showOsd();
+      return true;
+    case 'back':
+      if (P.seekTarget >= 0) cancelSeek();
+      else stopAndBack();
+      return true;
+    case 'stop':
+      stopAndBack();
+      return true;
+    case 'left':
+      seekBy(-seekStep(-1, false));
+      return true;
+    case 'right':
+      seekBy(seekStep(1, false));
+      return true;
+    case 'rw':
+      seekBy(-seekStep(-2, true));
+      return true;
+    case 'ff':
+      seekBy(seekStep(2, true));
+      return true;
+    case 'green':
+    case 'tools':
+      openTrackMenu();
+      return true;
+    case 'up':
+    case 'down':
+      // OSD up: UP/DOWN moves focus to the OSD buttons (the bar keeps LEFT/RIGHT = seek)
+      if (P.osdVisible && P.seekTarget < 0) {
+        P.osdFocus = 'btns';
+        barActive(P.bar, true);
+      }
+      showOsd();
+      return true;
+    case 'info':
+      showOsd();
+      return true;
+    default:
+      if (k.length === 1 && k >= '0' && k <= '9' && P.durSec) {
+        seekTo((P.durSec * Number(k)) / 10);
+        return true;
+      }
+      return false;
+  }
+}
+
 export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string; sec?: number; start?: number; text?: string }) => string } = {
   name: 'player',
   header: false,
@@ -2122,75 +2244,11 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     setVideoMode(false);
   },
   key(k: Key) {
-    if (P.osdFocus === 'btns' && P.osdVisible && P.seekTarget < 0 && osdButtonsKey(k)) return true;
-    if (P.msegAsk >= 0 && P.seekTarget < 0 && (k === 'enter' || k === 'back')) {
-      // "Skip ..." prompt: OK skips, RETURN only dismisses it
-      const i = P.msegAsk;
-      if (k === 'enter') {
-        log('segments', 'skip ' + P.msegs[i].type + ' (OK)');
-        skipSegment(i);
-      } else hideSkipPrompt();
-      return true;
-    }
-    switch (k) {
-      case 'enter':
-        if (P.seekTarget >= 0) {
-          rearmSegments(P.seekTarget);
-          commitSeek();
-          return true;
-        }
-        togglePause();
-        if (P.state !== 'paused') showOsd();
-        return true;
-      case 'pause':
-        togglePause();
-        if (P.state !== 'paused') showOsd();
-        return true;
-      case 'play':
-        if (P.state === 'paused') togglePause();
-        else showOsd();
-        return true;
-      case 'back':
-        if (P.seekTarget >= 0) cancelSeek();
-        else stopAndBack();
-        return true;
-      case 'stop':
-        stopAndBack();
-        return true;
-      case 'left':
-        seekBy(-seekStep(-1, false));
-        return true;
-      case 'right':
-        seekBy(seekStep(1, false));
-        return true;
-      case 'rw':
-        seekBy(-seekStep(-2, true));
-        return true;
-      case 'ff':
-        seekBy(seekStep(2, true));
-        return true;
-      case 'green':
-      case 'tools':
-        openTrackMenu();
-        return true;
-      case 'up':
-      case 'down':
-        // OSD up: UP/DOWN moves focus to the OSD buttons (the bar keeps LEFT/RIGHT = seek)
-        if (P.osdVisible && P.seekTarget < 0) {
-          P.osdFocus = 'btns';
-          barActive(P.bar, true);
-        }
-        showOsd();
-        return true;
-      case 'info':
-        showOsd();
-        return true;
-      default:
-        if (k.length === 1 && k >= '0' && k <= '9' && P.durSec) {
-          seekTo((P.durSec * Number(k)) / 10);
-          return true;
-        }
-        return false;
+    P.inKey = true;
+    try {
+      return playerKey(k);
+    } finally {
+      P.inKey = false;
     }
   },
   describe() {

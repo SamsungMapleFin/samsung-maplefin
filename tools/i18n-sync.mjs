@@ -3,7 +3,9 @@
 //   node tools/i18n-sync.mjs --fetch   download the pinned tag into i18n/vendor/ (network)
 //   node tools/i18n-sync.mjs           build public/i18n/<lang>.js + src/i18n-en.ts (no network)
 // App keys -> jellyfin keys: i18n/keys.json ("ourKey": "JellyfinKey"); app-specific strings that
-// have no jellyfin equivalent: i18n/own.json ({"en": {...}, "pl": {...}}).
+// have no jellyfin equivalent: i18n/own.json ({"en": {...}, "pl": {...}}); a jellyfin translation
+// that reads wrong in the app's context: own.json "overrides" ({"pl": {"backdrop": "..."}}, mapped
+// keys only, that language only).
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { inFont } from './wgl4.mjs';
 
@@ -41,6 +43,8 @@ function build() {
   for (const k in own.en) if (own.pl[k] === undefined) problems.push('own key without pl: ' + k);
   for (const k in own.pl) if (own.en[k] === undefined) problems.push('own key without en: ' + k);
   for (const k in keys) if (own.en[k] !== undefined) problems.push('key both mapped and own: ' + k);
+  const overrides = own.overrides || {};
+  for (const l in overrides) for (const k in overrides[l]) if (keys[k] === undefined) problems.push('override of a key that is not mapped: ' + l + ' ' + k);
   if (problems.length) {
     console.log('[i18n] FAIL\n  ' + problems.join('\n  '));
     process.exit(1);
@@ -71,6 +75,8 @@ function build() {
       out[k] = o[k];
       have++;
     } else if (!Object.keys(own.en).length) { /* nothing own */ }
+    const ov = overrides[code] || overrides[code.split('-')[0]];
+    if (ov) for (const k in ov) out[k] = ov[k];
     const cov = have / all.length;
     // glyph coverage of the TV font (WGL4): text in scripts it cannot draw would show boxes
     let chars = 0;

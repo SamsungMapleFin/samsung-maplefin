@@ -149,30 +149,49 @@ export const REPAINT_BUDGET = {
     await move('player: RIGHT (seek preview)', key('RIGHT'), 650);
     await move('player: RIGHT (seek preview)', key('RIGHT'), 650);
     await move('player: RETURN (cancel seek)', key('RETURN'), 650);
-    // seek transition per "picture while seeking" (OK -> restart -> first time update at the target):
-    // picture, spinner and pill live ABOVE the OSD (y < 290) and are painted in tasks of their own; the
-    // OSD's own changes (bubble, time, state, preview thumbnail) stay inside the OSD box. No repaint may
-    // span both (Maple paints one bounding box per task: such a box redrew the whole OSD on the TV) and
-    // none is full screen. (The stand-in video stays still: EMU_STILL; the new stream stands: EMU_STAY.)
+    // seek transition per "picture while seeking" (OK -> restart -> first time update at the target).
+    // Small pictures (trickplay, none) live ABOVE the visible OSD (y < 290); the OSD's own changes are
+    // painted in tasks of their own: no repaint may span both (Maple paints one bounding box per task:
+    // such a box redrew the whole OSD on the TV) and none is full screen.
+    // Big pictures (frame, backdrop) are full screen with the OSD HIDDEN: at most 2 repaints over the
+    // picture (show, hide) and between them only the spinner / pill (no OSD redrawn under the picture).
+    // (The stand-in video stays still: EMU_STILL; the new stream stands: EMU_STAY.)
     await t.eval('window.EMU_STILL = true; window.EMU_STAY = true; return 1;');
     const full = (r) => r.w >= 960 && r.h >= 540;
     const crosses = (r) => r.y < 286 && r.y + r.h > 290;
-    // [mode, max rect budget, picture box kpx (m2: trickplay 320x136, frame 658x280)]; measured max rect:
-    // none / trickplay 60 (the subtitle box 840x72), frame 184 (the picture)
-    const SEEK = [['none', 80, 0], ['trickplay', 80, 44], ['frame', 230, 184]];
-    for (const [mode, budget, box] of SEEK) {
+    const small = (r) => r.w * r.h <= 640 * 53; // the spinner (48x48) / the pill (640x52)
+    // [mode, max rect budget, picture box (m2: trickplay 320x136 above the OSD, frame 960x408, backdrop
+    // 960x540), big]; measured max rect: none / trickplay 60 (the subtitle box 840x72)
+    const SEEK = [
+      ['none', 80, null, false],
+      ['trickplay', 80, { x: 320, y: 78, w: 320, h: 136 }, false],
+      ['frame', 520, { x: 0, y: 66, w: 960, h: 408 }, true],
+      ['backdrop', 520, { x: 0, y: 0, w: 960, h: 540 }, true],
+    ];
+    for (const [mode, budget, box, big] of SEEK) {
       await t.eval('SamsungMapleFin.subs.settings.seekPicture = "' + mode + '"; return 1;');
       await move('player: RIGHT (preview, ' + mode + ')', key('RIGHT'), 650);
       const u = await move('player: ENTER (seek, ' + mode + ')', key('ENTER'), budget);
+      const covers = (r) => !!box && r.x <= box.x && r.y <= box.y && r.x + r.w >= box.x + box.w && r.y + r.h >= box.y + box.h;
       const fs = u.filter(full);
-      if (fs.length) bad.push('seek (' + mode + '): ' + fs.length + ' full-screen repaint(s)');
       const cr = u.filter(crosses);
-      if (cr.length) bad.push('seek (' + mode + '): ' + cr.length + ' repaint(s) span the picture area and the OSD: ' + cr.map((r) => r.x + ',' + r.y + ' ' + r.w + 'x' + r.h).join('; '));
-      const pic = u.filter((r) => box > 0 && r.y < 286 && kpx(r) >= box * 0.9);
+      const pic = u.filter(covers);
+      const R = (l) => l.map((r) => r.x + ',' + r.y + ' ' + r.w + 'x' + r.h).join('; ');
+      if (big) {
+        if (pic.length !== 2) bad.push('seek (' + mode + '): ' + pic.length + ' repaints over the picture (expected 2: show, hide): ' + R(u));
+        const i0 = u.indexOf(pic[0]);
+        const i1 = u.lastIndexOf(pic[pic.length - 1]);
+        const mid = u.slice(i0 + 1, i1).filter((r) => !small(r));
+        if (mid.length) bad.push('seek (' + mode + '): repaints while the picture is up (OSD flicker?): ' + R(mid));
+      } else {
+        if (fs.length) bad.push('seek (' + mode + '): ' + fs.length + ' full-screen repaint(s)');
+        if (cr.length) bad.push('seek (' + mode + '): ' + cr.length + ' repaint(s) span the picture area and the OSD: ' + R(cr));
+      }
       const osd = u.filter((r) => r.y >= 290);
-      rows.push('  seek (' + mode + '): picture box ' + box + ' kpx painted ' + pic.length + 'x, OSD-box rects ' + osd.length + ' (max ' + osd.reduce((m, r) => Math.max(m, kpx(r)), 0) + ' kpx), full screen ' + fs.length + 'x, crossing ' + cr.length + 'x, ' + u.length + ' upd, sum ' + u.reduce((a, r) => a + kpx(r), 0) + ' kpx');
-      const arrived = await t.eval('return document.getElementById("p-spin").style.visibility;');
-      if (arrived !== 'hidden') bad.push('seek (' + mode + '): did not arrive (spinner ' + arrived + ')');
+      rows.push('  seek (' + mode + '): picture ' + (box ? Math.round((box.w * box.h) / 1000) : 0) + ' kpx painted ' + pic.length + 'x, OSD-box rects ' + osd.length + ', full screen ' + fs.length + 'x, crossing ' + cr.length + 'x, ' + u.length + ' upd, sum ' + u.reduce((a, r) => a + kpx(r), 0) + ' kpx');
+      const arrived = await t.eval('return document.getElementById("p-spin").style.visibility + "," + document.getElementById("p-osd").style.visibility;');
+      if (arrived.split(',')[0] !== 'hidden') bad.push('seek (' + mode + '): did not arrive (spinner ' + arrived + ')');
+      if (big && arrived.split(',')[1] !== 'hidden') bad.push('seek (' + mode + '): the OSD came back by itself on arrival');
     }
     await t.eval('window.EMU_STILL = false; window.EMU_STAY = false; SamsungMapleFin.subs.settings.seekPicture = "frame"; return 1;');
     await t.eval('EMU_AT(-1); SamsungMapleFin.config.osdHideMs = 4000; return true;');
