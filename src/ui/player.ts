@@ -6,21 +6,21 @@
 import { app, back, errText, go, replace, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
 import { config, IMG } from '../config';
 import { log } from '../debug';
-import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api } from '../jellyfin/api';
+import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api, backdropUrl, maxBitrate, posterUrl } from '../jellyfin/api';
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
 import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
 import { type StreamInfo, activeMode, buildStream, resolveStreamUrl, setParam, streamEnv } from '../jellyfin/stream';
 import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoice, streamsOf, subMethod } from '../jellyfin/tracks';
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
-import { asset, buildOnce, byId, div, move, setClass, setHtml, setImg, setText, vis } from './dom';
+import { asset, buildOnce, byId, div, move, preloader, setClass, setHtml, setImg, setText, vis } from './dom';
 import { closeTracks, openTracks } from './trackmenu';
 import { barActive, barHtml, barMove, makeBar } from './actionbar';
 import { closePlayInfo, openPlayInfo } from './playinfo';
 import { type PickItem, closePicker, openPicker } from './picker';
 import { t } from '../i18n';
 import type { Key } from '../platform/types';
-import { settings } from '../settings';
+import { BITRATES, bitrateText, saveSettings, settings } from '../settings';
 import { request, waitHeaders } from '../net';
 import { TICKS_PER_SEC, clamp, fmtTime, ticksToSec } from '../util';
 import { episodeCode } from './cards';
@@ -94,8 +94,8 @@ const P = {
   /** the player screen is on top (timers must not act otherwise) */
   active: false,
   root: null as HTMLElement | null,
-  /** OSD buttons (UP/DOWN while the OSD is up): audio/subtitles, info - arrow-reachable */
-  bar: makeBar('pb', ['audio|subtitles', 'scenes', 'info'], ['ob', 'obf']),
+  /** OSD buttons (UP/DOWN while the OSD is up): audio/subtitles, scenes, quality, info - arrow-reachable */
+  bar: makeBar('pb', ['audio|subtitles', 'scenes', 'quality', 'info'], ['ob', 'obf']),
   osdFocus: 'bar' as 'bar' | 'btns',
   /** playback info panel: buffering stats, server session line, logged once per start */
   /** async warm-up before the (blocking) native Play(): playlist + first segment headers */
@@ -190,6 +190,8 @@ function ensureRoot(): void {
   TH.boxSet = false;
   TH.shown = -1;
   TH.wanted = -1;
+  XF.boxes = {};
+  XF.shownEl = null;
   const r = screenRoot('player');
   buildOnce(
     r,
@@ -210,15 +212,25 @@ function ensureRoot(): void {
     '<div id="p-bubt" class="t c s14 b cd" style="left:0px;top:5px;width:80px;height:18px"></div></div></div>' +
     '<div id="p-time" class="t s15 c1" style="left:32px;top:206px;width:200px;height:20px"></div>' +
     '<div id="p-rem" class="t r s15 c2" style="left:808px;top:206px;width:120px;height:20px"></div>' +
-    barHtml(P.bar, 352, 200) +
+    // 4 buttons (504 px) between the time labels (p-time ends at 232, p-rem starts at 808)
+    barHtml(P.bar, 240, 200) +
     '</div>' +
     '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
-    // seek transition: the target frame full screen (under the OSD) + a spinner above the wait pill
-    '<div id="p-xf" class="bg" style="left:0px;top:0px;width:960px;height:540px;visibility:hidden;z-index:1"><img id="p-xfi" width="960" height="540" style="left:0px;top:0px;visibility:hidden"></div>' +
-    '<div id="p-spin" class="spin" style="left:456px;top:240px;width:48px;height:48px;visibility:hidden;z-index:4"></div>' +
+    // seek transition (xfShow): the picture of the target at its NATIVE size, ABOVE the OSD (never
+    // overlapping it: Maple redraws whatever a repainted box overlaps, the OSD flickered). Two
+    // transparent boxes that stay visible (a visibility toggle of a box repaints all of it): p-xf for
+    // the video frame / backdrop / poster, p-xt for the trickplay thumbnail. Only their <img>
+    // (width/height set: a src change repaints just its box) is shown / hidden. Spinner + pill sit
+    // in the same area (on the picture's centre / bottom).
+    '<div id="p-xf" style="left:' + XF_DEF.x + 'px;top:' + XF_DEF.y + 'px;width:' + XF_DEF.w + 'px;height:' + XF_DEF.h + 'px;z-index:1"><img id="p-xfi" width="' + XF_DEF.w + '" height="' + XF_DEF.h +
+    '" style="left:0px;top:0px;width:' + XF_DEF.w + 'px;height:' + XF_DEF.h + 'px;visibility:hidden"></div>' +
+    '<div id="p-xt" style="left:' + XT_DEF.x + 'px;top:' + XT_DEF.y + 'px;width:' + XT_DEF.w + 'px;height:' + XT_DEF.h + 'px;z-index:1"><img id="p-xti" width="' + XT_DEF.w + '" height="' + XT_DEF.h +
+    '" style="left:0px;top:0px;width:' + XT_DEF.w + 'px;height:' + XT_DEF.h + 'px;visibility:hidden"></div>' +
+    '<div id="p-spin" class="spin" style="left:456px;top:' + (XF_AREA.y + XF_AREA.h / 2 - 24) + 'px;width:48px;height:48px;visibility:hidden;z-index:4"></div>' +
     '<div id="p-skip" class="btnf" style="left:718px;top:330px;width:210px;height:44px;visibility:hidden;z-index:4"></div>' +
     // a pill as wide as its text: the browser sizes the table; the round ends come from busy.png
-    '<div id="p-busy" style="left:0px;top:300px;width:960px;height:52px;visibility:hidden;z-index:4">' +
+    // 640 wide (not 960): its box joins the picture's in one paint, so it must not widen it
+    '<div id="p-busy" style="left:160px;top:' + BUSY_Y + 'px;width:640px;height:52px;visibility:hidden;z-index:4">' +
     '<table class="pill" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="pl"></td><td id="p-busyt" class="pm s18 c1"></td><td class="pr"></td></tr></table></div>',
   );
   P.root = r;
@@ -273,7 +285,8 @@ function renderBusy(): void {
   // a committed seek shows its target at once (before the deferred native calls set 'loading')
   const busy = P.state === 'loading' || P.state === 'buffering' || P.seekPending;
   if (busy) setText(byId('p-busyt'), stateText());
-  vis(byId('p-busy'), busy);
+  // the seek transition hides the pill together with its picture, in a paint of its own (xfEnd)
+  vis(byId('p-busy'), busy || XF.on || XF.closing);
 }
 
 /** subtitle box: bottom-anchored above the OSD when it is visible */
@@ -320,6 +333,7 @@ function osdButtonsKey(k: Key): boolean {
   if (k === 'enter') {
     if (P.bar.index === 0) openTrackMenu();
     else if (P.bar.index === 1) openChapters();
+    else if (P.bar.index === 2) openQuality();
     else openPlayInfo(infoProvider);
   } else if (k === 'up' || k === 'down' || k === 'back') osdFocusBar();
   else return false;
@@ -579,6 +593,36 @@ function stopOldStream(): void {
   if (P.stream && P.stream.method !== 'DirectPlay') report('stopped');
 }
 
+/** OSD "Quality" button: the BITRATES (current one marked) */
+function openQuality(): void {
+  if (!P.stream) {
+    toast(t('nothingHere'), 'info');
+    return;
+  }
+  const items: PickItem[] = [];
+  for (let i = 0; i < BITRATES.length; i++) items.push({ label: bitrateText(BITRATES[i]), value: String(BITRATES[i]) });
+  openPicker(t('quality'), items, String(settings.maxBitrateMbps), function (v: string) {
+    pickQuality(Number(v));
+  });
+}
+
+/** a quality (max bitrate) picked in the player: saved as the setting; the stream restarts at the
+ *  position with the new limit (new PlaybackInfo), like a track change */
+function pickQuality(mbps: number): void {
+  if (mbps === settings.maxBitrateMbps) return;
+  settings.maxBitrateMbps = mbps;
+  saveSettings();
+  const s = P.stream;
+  const src = P.ms && P.ms.Bitrate ? P.ms.Bitrate : 0;
+  if (s && s.method === 'DirectPlay' && src && maxBitrate() >= src) {
+    // the source fits under the new limit: it keeps playing as it is
+    log('tracks', 'quality -> ' + mbps + ' Mb/s: direct play (' + Math.round(src / 1000000) + ' Mb/s) fits, no restart');
+    return;
+  }
+  log('tracks', 'quality -> ' + (mbps || 'auto') + ' Mb/s, restart at ' + Math.round(P.posSec));
+  restartAt(P.posSec);
+}
+
 function restartAt(t: number): void {
   xfShow(t); // no seek pending: the first time update of the new Play() ends the frame
   deferNative(function () {
@@ -769,6 +813,7 @@ function start(startSec: number): void {
       if (!s) throw new Error(t('noCompatibleStream'));
       P.stream = s;
       P.posSec = startSec;
+      xfPrepare(); // the picture boxes for this video's aspect (+ the backdrop), while nothing is shown
       P.url = resolveStreamUrl(s);
       log('play', s.method + ' mode=' + modeLabel() + ' start=' + startSec + ' url=' + P.url);
       if (s.segments) {
@@ -1148,6 +1193,7 @@ function seekTo(target: number, delta?: number): void {
     renderStatic();
     thOpen();
     thWant();
+    xfWant();
     return;
   }
   if (!P.renderPending) {
@@ -1169,15 +1215,19 @@ function renderPreview(): void {
     log('perf', 'seek preview marker: js ' + js + ' ms, settled ' + (new Date().getTime() - k0) + ' ms after key');
   }, 0);
   thWant();
+  xfWant();
 }
 
+/** keepThumb: a seek starts (its transition updates the OSD in a task of its own, xfShow) */
 function endPreview(keepThumb?: boolean): void {
   P.seekTarget = -1;
   P.seekRepeat = 0;
   P.seekDir = 0;
   P.renderPending = false;
   clearTimeout(P.seekTimer);
-  if (!keepThumb) thHide();
+  clearTimeout(XF.rest);
+  if (keepThumb) return;
+  thHide();
   renderStatic();
 }
 
@@ -1225,6 +1275,7 @@ function trickInfo(it: Item | null): void {
     for (const w in widths) if (!best || Number(w) < best) best = Number(w);
     if (best) {
       P.trick = { msId: ms, width: best, info: widths[String(best)] };
+      xfPrepare();
       return;
     }
   }
@@ -1397,7 +1448,7 @@ function thPrefetch(): void {
 /** show slot i in a tick of its own (separate paint from the marker) */
 function thShow(i: number): void {
   setTimeout(function () {
-    if (P.seekTarget < 0 && !P.seekPending) return;
+    if (P.seekTarget < 0) return; // (a committed seek shows its own picture, above the OSD)
     const sl = TH.slots[i];
     if (!sl || !sl.ready || sl.idx !== TH.wanted || TH.shown === i) return;
     const t0 = new Date().getTime();
@@ -1451,26 +1502,77 @@ function thRelease(): void {
 // ---------- commit ----------
 
 // ---------- seek transition ----------
-// OK (or a restart for a track change) shows AT ONCE the target's trickplay frame full screen (dark
-// fill without trickplay) and a spinner; the first time update at the target fades it out.
-// Measured in the firmware's own Maple (tvemu/research-paint.mjs):
-// - Maple paints only when the JS task ends; a setTimeout(0) in between is enough (E1/E2): the native
-//   calls (Stop / Play / Jump) therefore run in a task AFTER the frame went up (deferNative);
-// - nothing animates while the JS thread is blocked (GIF or timers, E3b): during a blocking native
-//   call the screen is a still picture on purpose (the target frame, not a half-updated OSD);
-// - opacity writes the element's alpha into the OSD plane (E6): stepping it down shows the video
-//   under the frame (a cross-fade on the TV), 5 full-screen repaints of ~1 ms JS each.
+// OK (a scene, Skip Intro, a track change) shows AT ONCE a spinner + the target time pill and, per
+// Settings -> "Picture while seeking", a picture of the target; the first time update at the target
+// hides it in ONE step. Measured in the firmware's own Maple (tvemu/research-paint.mjs):
+// - Maple paints only when the JS task ends; a setTimeout(0) in between is enough: the native calls
+//   (Stop / Play / Jump) therefore run in a task AFTER the picture went up (deferNative);
+// - nothing animates while the JS thread is blocked: during a blocking native call the screen is a
+//   still picture on purpose (not a half-updated OSD).
+// The TV repaints ~0.7 Mpx/s ON the JS thread (docs/PERFORMANCE.md), so the picture is never scaled,
+// never faded (each opacity step = one more repaint of its box) and has no full-screen fill: showing
+// and hiding it repaint just its box (trickplay 320x136 = 44 kpx; a 2.35:1 frame 658x280 = 184 kpx).
+// It lives in the free area ABOVE the OSD (y 6..286): Maple redraws everything a repainted box
+// overlaps, and a picture under the OSD made the OSD visibly clear and redraw (TV, 0.5.32/33).
+//   frame     the real video frame (plugin 'frame-jpg') letterboxed into 960x280 at its exact size;
+//             prefetched while the preview rests on a target; fallback: trickplay, then nothing
+//   trickplay the trickplay thumbnail at its native size
+//   backdrop  the item's (series') backdrop at 498x280, else its poster at 186x280
+//   none      spinner + pill only, over whatever the video plane shows
 const XF_SPIN_MS = 90;
-const XF_FADE = [0.7, 0.4, 0.15];
-const XF_FADE_MS = 80;
 const XF_MAX_MS = 90000;
+/** the preview rests this long on a target before its video frame is requested (not while a key is held) */
+const XF_REST_MS = 400;
+const XF_POLL_MS = 100;
+/** a picture not loaded by then: the frame falls back to trickplay, anything else to nothing */
+const XF_WAIT_MS = 3000;
+/** where the seek picture, the spinner and the pill live: the free area above the OSD (OY = 290) */
+const XF_AREA = { y: 6, h: 280 };
+/** the wait pill: at the bottom of that area (on the picture), clear of the OSD */
+const BUSY_Y = XF_AREA.y + XF_AREA.h - 52 - 6;
+/** boxes before the item's sizes are known: a 16:9 picture, a 320x136 thumbnail */
+const XF_DEF = { x: 231, y: XF_AREA.y, w: 498, h: XF_AREA.h };
+const XT_DEF = { x: 320, y: XF_AREA.y + 72, w: 320, h: 136 };
+
+interface XfPic {
+  kind: 'frame' | 'trickplay' | 'backdrop';
+  url: string;
+  /** p-xf (big) or p-xt (trickplay) */
+  big: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 const XF = {
   on: false,
+  /** arrived: spinner / picture / pill go in the next task (xfEnd) */
+  closing: false,
+  osd: [] as ReturnType<typeof setTimeout>[],
+  /** the old cue was on screen and is hidden for the transition */
+  subHid: false,
+  end: 0 as unknown as ReturnType<typeof setTimeout>,
   frame: 0,
   spin: 0 as unknown as ReturnType<typeof setInterval>,
-  fade: 0 as unknown as ReturnType<typeof setTimeout>,
   guard: 0 as unknown as ReturnType<typeof setTimeout>,
+  poll: 0 as unknown as ReturnType<typeof setTimeout>,
+  rest: 0 as unknown as ReturnType<typeof setTimeout>,
   shownAt: 0,
+  /** the picture wanted for this transition (null: none) and when its loading started */
+  want: null as XfPic | null,
+  polls: 0,
+  /** the <img> on screen and its url */
+  shownEl: null as HTMLElement | null,
+  shownUrl: '',
+  putAt: 0,
+  /** box geometry last set per container id ("x,y,w,h") */
+  boxes: {} as { [id: string]: string },
+  /** video frames that did not load in time (this item): from 2 on, straight to trickplay */
+  frameFails: 0,
+  /** frame / trickplay picture loader (prefetch while the preview rests) and the item's backdrop */
+  pre: preloader(),
+  bpre: preloader(),
 };
 
 function xfSpinTick(): void {
@@ -1479,41 +1581,193 @@ function xfSpinTick(): void {
   if (sp) sp.style.backgroundPosition = -XF.frame * 48 + 'px 0px';
 }
 
-function xfOpacity(v: number): void {
-  const box = byId('p-xf');
-  if (box) box.style.opacity = String(v);
+const even = (v: number) => 2 * Math.round(v / 2);
+
+/** media source of the running stream */
+function msId(): string {
+  return P.ms ? P.ms.Id : P.stream ? P.stream.mediaSourceId : '';
 }
 
-/** the frame of media time `target` up now (cached thumbnail: no network) */
-function xfShow(target: number): void {
-  clearTimeout(XF.fade);
-  clearTimeout(XF.guard);
-  const im = byId('p-xfi') as HTMLImageElement | null;
-  let src = '';
-  if (P.trick && TH.made) {
-    const idx = thIdx(target);
-    const i = thFind(idx);
-    const sl = i >= 0 ? TH.slots[i] : null;
-    src = sl && sl.ready && sl.el ? sl.el.src : trickUrl(idx);
+function xfFrameOk(): boolean {
+  return streamEnv.pluginFrame && !!P.itemId && !P.rawUrl && !!msId() && XF.frameFails < 2;
+}
+
+/** the frame's size = the video letterboxed into the free area above the OSD (960x280: 16:9 ->
+ *  498x280, 2.35:1 -> 658x280); the server renders it at exactly that size, the TV draws it 1:1 */
+function frameBox(): { x: number; y: number; w: number; h: number } {
+  const tr = P.trick ? P.trick.info : null;
+  const a = videoAspect() || (tr && tr.Width && tr.Height ? tr.Width / tr.Height : 16 / 9);
+  return fitBox(a);
+}
+
+/** aspect a letterboxed into the free area, centred */
+function fitBox(a: number): { x: number; y: number; w: number; h: number } {
+  const wide = a >= 960 / XF_AREA.h;
+  const w = wide ? 960 : Math.min(960, even(XF_AREA.h * a));
+  const h = wide ? Math.min(XF_AREA.h, even(960 / a)) : XF_AREA.h;
+  return { x: Math.round((960 - w) / 2), y: XF_AREA.y + Math.round((XF_AREA.h - h) / 2), w: w, h: h };
+}
+
+function frameUrl(t: number, w: number, h: number): string {
+  return settings.server + streamEnv.pluginBase + '/Frame/' + P.itemId + '.jpg?t=' + Math.floor(Math.max(0, t)) + '&w=' + w + '&h=' + h +
+    '&MediaSourceId=' + encodeURIComponent(msId()) + '&ApiKey=' + settings.token;
+}
+
+/** the picture for media time t in a mode (the setting by default), with its fallbacks */
+function xfPic(t: number, mode?: string): XfPic | null {
+  const m = mode || settings.seekPicture;
+  if (m === 'frame') {
+    if (!xfFrameOk()) return xfPic(t, 'trickplay');
+    const b = frameBox();
+    return { kind: 'frame', url: frameUrl(t, b.w, b.h), big: true, x: b.x, y: b.y, w: b.w, h: b.h };
   }
-  if (im) {
-    if (src) setImg(im, src);
-    // letterboxed like the video (the player keeps the aspect: 2.35:1 -> bars above and below)
-    const tr = P.trick ? P.trick.info : null;
-    const a = videoAspect() || (tr && tr.Width && tr.Height ? tr.Width / tr.Height : 16 / 9);
-    const w = a >= 16 / 9 ? 960 : Math.round(540 * a);
-    const h = a >= 16 / 9 ? Math.round(960 / a) : 540;
-    if (im.getAttribute('width') !== String(w) || im.getAttribute('height') !== String(h)) {
-      im.setAttribute('width', String(w));
-      im.setAttribute('height', String(h));
-      move(im, Math.round((960 - w) / 2), Math.round((540 - h) / 2), w, h);
+  if (m === 'trickplay') {
+    const tr = P.trick;
+    if (!tr) return null;
+    const w = tr.info.Width || tr.width;
+    const h = tr.info.Height || Math.round((w * 9) / 16);
+    if (w > 960 || h > XF_AREA.h) return null; // never scaled, never over the OSD
+    return { kind: 'trickplay', url: trickUrl(thIdx(t)), big: false, x: Math.round((960 - w) / 2), y: XF_AREA.y + Math.round((XF_AREA.h - h) / 2), w: w, h: h };
+  }
+  if (m === 'backdrop' && P.item) {
+    // requested at exactly the box size (fillWidth / fillHeight): 16:9 backdrop, else the 2:3 poster
+    const b = fitBox(16 / 9);
+    const bd = backdropUrl(P.item, b.w, b.h);
+    if (bd) return { kind: 'backdrop', url: bd, big: true, x: b.x, y: b.y, w: b.w, h: b.h };
+    const pb = fitBox(2 / 3);
+    const po = posterUrl(P.item, pb.w, pb.h);
+    if (po) return { kind: 'backdrop', url: po, big: true, x: pb.x, y: pb.y, w: pb.w, h: pb.h };
+  }
+  return null;
+}
+
+/** the picture's container at its box, the <img> at its size (attributes before any src) */
+function xfBox(pic: XfPic): HTMLElement | null {
+  const id = pic.big ? 'p-xf' : 'p-xt';
+  const im = byId(id + 'i');
+  const g = pic.x + ',' + pic.y + ',' + pic.w + ',' + pic.h;
+  if (im && XF.boxes[id] !== g) {
+    // (moving a box repaints from its parent's origin: done while it shows nothing, normally at the
+    // stream start, once per item)
+    XF.boxes[id] = g;
+    im.setAttribute('width', String(pic.w));
+    im.setAttribute('height', String(pic.h));
+    move(im, 0, 0, pic.w, pic.h);
+    move(byId(id), pic.x, pic.y, pic.w, pic.h);
+  }
+  return im;
+}
+
+function xfReady(pic: XfPic): boolean {
+  if (pic.kind === 'backdrop') return XF.bpre.ready(pic.url);
+  if (pic.kind === 'trickplay') {
+    // a thumbnail the preview pool already has (Maple's cache)
+    for (let i = 0; i < TH.slots.length; i++) {
+      const sl = TH.slots[i];
+      if (sl.ready && sl.el && sl.el.getAttribute('src') === pic.url) return true;
     }
-    vis(im, !!src);
   }
-  xfOpacity(1);
-  vis(byId('p-xf'), true);
-  vis(byId('p-sub'), false); // the old position's cue; the target's comes with the first time update
-  thHide(); // the small preview thumb: the frame replaces it
+  return XF.pre.ready(pic.url);
+}
+
+function xfLoad(pic: XfPic): void {
+  if (pic.kind === 'backdrop') XF.bpre.set(pic.url);
+  else XF.pre.set(pic.url);
+}
+
+/** boxes + the backdrop for the current mode, while nothing is shown (stream start, trickplay info) */
+function xfPrepare(): void {
+  if (XF.on || !P.active) return;
+  const pic = xfPic(P.posSec);
+  if (pic) xfBox(pic);
+  if (pic && pic.kind === 'backdrop') XF.bpre.set(pic.url);
+  if (pic && pic.kind === 'frame') {
+    const tp = xfPic(P.posSec, 'trickplay'); // the fallback's box too
+    if (tp) xfBox(tp);
+  }
+}
+
+/** seek preview moved: request the target's video frame once the preview rests (never per held key) */
+function xfWant(): void {
+  clearTimeout(XF.rest);
+  if (P.seekTarget < 0 || settings.seekPicture !== 'frame' || !xfFrameOk()) return;
+  XF.rest = setTimeout(function () {
+    if (P.seekTarget < 0) return;
+    const pic = xfPic(P.seekTarget);
+    if (pic && pic.kind === 'frame') XF.pre.set(pic.url);
+  }, XF_REST_MS);
+}
+
+/** the wanted picture up: its src and visibility in the same task (one repaint of its box) */
+function xfPut(pic: XfPic): void {
+  const im = xfBox(pic);
+  if (!im) return;
+  if (XF.shownEl && XF.shownEl !== im) vis(XF.shownEl, false);
+  setImg(im, pic.url);
+  vis(im, true);
+  XF.shownEl = im;
+  XF.shownUrl = pic.url;
+  XF.putAt = new Date().getTime();
+}
+
+function xfArmPoll(): void {
+  clearTimeout(XF.poll);
+  XF.poll = setTimeout(xfPoll, XF_POLL_MS);
+}
+
+/** the wanted picture is loading: up once complete (unless the video got there first) */
+function xfPoll(): void {
+  const pic = XF.want;
+  if (!XF.on || !pic) return;
+  if (xfReady(pic)) {
+    xfPut(pic);
+    return;
+  }
+  // bounded by polls, not the clock (each poll >= XF_POLL_MS; deterministic in the smoke)
+  if (++XF.polls < XF_WAIT_MS / XF_POLL_MS) {
+    xfArmPoll();
+    return;
+  }
+  // too slow / failed: the frame falls back to the trickplay thumbnail, anything else to nothing
+  log('perf', 'seek picture (' + pic.kind + ') not loaded in ' + XF_WAIT_MS + ' ms');
+  XF.want = null;
+  if (pic.kind !== 'frame') return;
+  XF.frameFails++;
+  const tp = xfPic(P.seekPending ? P.seekPendingTarget : P.posSec, 'trickplay');
+  if (tp) xfWantPic(tp);
+}
+
+function xfWantPic(pic: XfPic): void {
+  XF.want = pic;
+  XF.polls = 0;
+  if (xfReady(pic)) {
+    xfPut(pic);
+    return;
+  }
+  xfLoad(pic);
+  xfArmPoll();
+}
+
+/** the picture of media time `target` (as soon as it is loaded), spinner, subtitles off */
+function xfShow(target: number): void {
+  clearTimeout(XF.guard);
+  clearTimeout(XF.poll);
+  clearTimeout(XF.rest);
+  const pic = xfPic(target);
+  if (XF.shownEl && (!pic || pic.url !== XF.shownUrl)) {
+    vis(XF.shownEl, false);
+    XF.shownEl = null;
+  }
+  XF.want = null;
+  if (pic && !XF.shownEl) xfWantPic(pic);
+  clearTimeout(XF.end);
+  XF.closing = false;
+  // everything inside the OSD box in a task (= a paint) of its own: Maple repaints ONE bounding box
+  // per paint, so the picture (above the OSD) and the OSD's changes in the same task made one big
+  // box over both, and the TV redrew the whole OSD (it flickered)
+  // (and inside the OSD, each part in its own task too: three small boxes, not one over the OSD)
+  xfOsdClear();
+  XF.osd = [setTimeout(xfPill, 0), setTimeout(xfOsdThumb, 0), setTimeout(xfOsdSub, 0), setTimeout(xfOsd, 0)];
   if (!XF.on) {
     XF.on = true;
     XF.shownAt = new Date().getTime();
@@ -1524,36 +1778,96 @@ function xfShow(target: number): void {
   XF.guard = setTimeout(xfHide, XF_MAX_MS); // never stuck over the video
 }
 
-/** the video is at the target: spinner off, frame fades out */
-function xfEnd(): void {
-  if (!XF.on) return;
-  XF.on = false;
-  clearInterval(XF.spin);
-  clearTimeout(XF.guard);
-  vis(byId('p-spin'), false);
-  vis(byId('p-sub'), true);
-  log('perf', 'seek frame up ' + (new Date().getTime() - XF.shownAt) + ' ms, fading out');
-  let i = 0;
-  const step = function (): void {
-    if (i < XF_FADE.length) {
-      xfOpacity(XF_FADE[i++]);
-      XF.fade = setTimeout(step, XF_FADE_MS);
-    } else xfHide();
-  };
-  clearTimeout(XF.fade);
-  XF.fade = setTimeout(step, XF_FADE_MS);
+function xfOsdClear(): void {
+  for (let i = 0; i < XF.osd.length; i++) clearTimeout(XF.osd[i]);
+  XF.osd = [];
 }
 
-/** at once (leaving, error, a new item) */
-function xfHide(): void {
-  XF.on = false;
+/** the target time pill (below a trickplay picture: its own paint, not one box with the picture) */
+function xfPill(): void {
+  if (P.active && XF.on) renderBusy();
+}
+
+/** the OSD part of a transition start, in three tasks: the preview thumbnail off ... */
+function xfOsdThumb(): void {
+  if (P.active && XF.on) thHide();
+}
+
+/** ... the old position's cue off (the target's comes with the first time update) ... */
+function xfOsdSub(): void {
+  if (!P.active || !XF.on || P.cueIdx < 0) return;
+  XF.subHid = true;
+  vis(byId('p-sub'), false);
+}
+
+/** ... the OSD's state / time / marker at the target */
+function xfOsd(): void {
+  if (!P.active || !XF.on || !P.seekPending) return;
+  showOsd();
+  renderStatic();
+}
+
+/** the cue box back (if the transition hid it) */
+function xfSubBack(): void {
+  if (!XF.subHid) return;
+  XF.subHid = false;
   vis(byId('p-sub'), true);
+}
+
+/** the video is at the target (called in the time update, which updates the OSD): spinner, picture
+ *  and pill off in ONE step, in the next task (a paint above the OSD only) */
+function xfEnd(): void {
+  if (!XF.on) return;
+  const now = new Date().getTime();
+  const pic = XF.want;
+  log('perf', 'seek frame up ' + (now - XF.shownAt) + ' ms (' + settings.seekPicture + ': ' +
+    (XF.shownEl && pic ? pic.kind + ' shown after ' + (XF.putAt - XF.shownAt) + ' ms' : pic ? pic.kind + ' not loaded yet' : 'no picture') + ')');
+  XF.on = false;
+  XF.want = null;
+  XF.closing = true;
   clearInterval(XF.spin);
-  clearTimeout(XF.fade);
   clearTimeout(XF.guard);
+  clearTimeout(XF.poll);
+  xfOsdClear();
+  clearTimeout(XF.end);
+  // picture + spinner, then the pill, then the cue box (inside the OSD): a task (= a paint) each
+  XF.end = setTimeout(function () {
+    xfHide(true);
+    XF.closing = true;
+    XF.end = setTimeout(function () {
+      XF.closing = false;
+      renderBusy();
+      XF.end = setTimeout(xfSubBack, 0);
+    }, 0);
+  }, 0);
+}
+
+/** at once (leaving, error, a new item; keepSub: arrival, whose cue box comes back a task later);
+ *  the decoded picture stays for the next seek */
+function xfHide(keepSub?: boolean): void {
+  XF.on = false;
+  XF.closing = false;
+  XF.want = null;
+  xfOsdClear();
+  clearTimeout(XF.end);
+  clearInterval(XF.spin);
+  clearTimeout(XF.guard);
+  clearTimeout(XF.poll);
   vis(byId('p-spin'), false);
-  vis(byId('p-xf'), false);
-  xfOpacity(1);
+  if (XF.shownEl) vis(XF.shownEl, false);
+  XF.shownEl = null;
+  if (!keepSub) xfSubBack();
+}
+
+/** leaving the player / a new item: free the pictures */
+function xfRelease(): void {
+  xfHide();
+  clearTimeout(XF.rest);
+  setImg(byId('p-xfi'), '');
+  setImg(byId('p-xti'), '');
+  XF.pre.clear();
+  XF.bpre.clear();
+  XF.frameFails = 0;
 }
 
 /** run a native player call in a task of its own, after Maple painted what was set up before */
@@ -1573,10 +1887,7 @@ function seekStarted(target: number, how: string): void {
   P.seekHow = how;
   subsFocus(target); // that part of the subtitles is parsed next
   if (how.indexOf('native') < 0) P.posSec = target; // native: the time updates tell when it moved
-  xfShow(target);
-  showOsd();
-  renderStatic();
-  renderBusy();
+  xfShow(target); // (+ the pill and the OSD at the target, in the next tasks)
 }
 
 /** called from the time updates: first frame at (near) the new position */
@@ -1774,6 +2085,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.bar.index = 0; // a new video starts with the first OSD button
     applySubMethod(); // the subtitle setting applies from this start on
     thRelease();
+    xfRelease();
     P.trick = null;
     P.bufCount = 0;
     P.bufLastMs = 0;
@@ -1801,6 +2113,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.seekPending = false;
     osdFocusBar();
     thRelease();
+    xfRelease();
     hideSkipPrompt();
     P.msegs = [];
     vis(byId('p-osd'), false);

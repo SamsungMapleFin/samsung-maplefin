@@ -1,5 +1,46 @@
 # SamsungMapleFin status
 
+## 0.5.34 (BUILT, green; NOT verified on a TV yet)
+
+- **Light seek transition.** After OK (also scenes, Skip Intro, track / quality changes) the TV no
+  longer repaints the screen ~5 times (opaque full-screen fill, a 320 px thumbnail scaled to 960x540,
+  3 opacity fade steps: ~2.6 Mpx, ~4-5 s of painting on the JS thread, longer than the seek). Now the
+  picture is drawn 1:1 at its native size in the free area ABOVE the OSD, shown with its src in one
+  task and hidden in one step on arrival (one repaint of its box each), no fill, no fade. The OSD's
+  own changes run in separate tasks: Maple paints one bounding box per task, and a box over the
+  picture and the OSD made the TV redraw the whole OSD (the "flash").
+  Measured (emulated Maple, UPD log): before 5 full-screen repaints (~2.6 Mpx); now 0 full-screen and
+  none crossing into the OSD. Video frame of a 2.35:1 film: picture 658x280 = 184 kpx at OK and once
+  more on arrival, pill 33 kpx, OSD-side boxes <= 60 kpx; the whole seek 637 kpx (trickplay 357, none
+  273, including ~20 spinner steps of 2 kpx).
+- **New setting "Picture while seeking"** (Settings -> Media playback): Video frame (default; the real
+  frame from the server plugin's new `/SamsungMapleFin/Frame/{id}.jpg`, feature `frame-jpg`, at the
+  letterboxed size 498x280 / 658x280; prefetched while the seek preview rests 400 ms on a target, never
+  per held key; falls back to trickplay, then nothing), Trickplay (native thumbnail), Backdrop (498x280,
+  else the poster at 186x280), None (spinner + time only).
+- **Quality during playback:** a "Quality" button on the player OSD (next to Audio / Subtitles,
+  Scenes, Info) opens the bitrate list (current one marked); a pick is saved as the setting and the
+  stream restarts at the position with the new limit (with the seek transition). A direct-played
+  source that fits under the new limit keeps playing.
+- Home / details backdrop + hero follow the focus faster: rest 300 ms, key quiet 300 ms, min gap
+  600 ms (were 700 / 1000 / 1500); one ImageViewer call at a time stays.
+- Sharper images: server JPEGs at quality 90 (cards, 6-13 KB) / 85 (backdrops, ~53 KB), were 75 / 60;
+  still exact size, never scaled by the TV.
+- Tests: smoke (per mode: picture before any native call, hidden in one step on arrival, frame URL
+  with w/h, prefetch only after a rest, fallbacks; OSD untouched in the key task; quality button ->
+  new PlaybackInfo with MaxStreamingBitrate, position kept, setting saved); `npm run test:tv`
+  seek-transition (frame 658x280 above the OSD, no repaint spanning picture + OSD) and repaint-budget
+  (seek per mode: no full-screen repaint, none crossing into the OSD). Goldens updated (intended):
+  settings-playback (new row), player-skip-intro + seek-transition-after (4-button OSD bar),
+  seek-transition-frame (the frame above the OSD).
+- TV check: seek forward / back with the preview (rest on a target, then OK), a scene, Skip Intro:
+  the frame of the target appears above the OSD at once, the OSD does not flash, the picture
+  disappears as the video plays; try each "Picture while seeking" value; Settings -> Logs:
+  `seek frame up N ms (frame: frame shown after M ms)`. Player OSD -> Quality -> a lower value: plays
+  on from the same position; Settings shows the new quality. Browse Home quickly and slowly for 2
+  minutes: backdrop follows within ~1 s, no TV reset. Posters / cards / backdrops look clean, no
+  blocks.
+
 ## 0.5.33 (BUILT, green; NOT verified on a TV yet)
 
 - **Smoother UI: far less repainting.** Maple 5.1 repaints from the screen's (or the parent's)

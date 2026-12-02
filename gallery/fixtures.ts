@@ -101,7 +101,7 @@ export function fixture(method: string, url: string): { status: number; body: st
   if (/\/QuickConnect\/Enabled/.test(u)) return { status: 200, body: 'true' };
   if (/\/QuickConnect\/Initiate/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
   if (/\/QuickConnect\/Connect/.test(u)) return j({ Authenticated: false, Secret: 's', Code: '482913' });
-  if (/\/SamsungMapleFin\/Info/.test(u)) return j({ Name: 'SamsungMapleFin', Version: '0.2.1.0', Features: ['start-sec', 'trickplay-thumb'] });
+  if (/\/SamsungMapleFin\/Info/.test(u)) return j({ Name: 'SamsungMapleFin', Version: '0.2.1.0', Features: ['start-sec', 'trickplay-thumb', 'frame-jpg'] });
   if (/\/Users\/Public/.test(u)) return j([{ Id: 'u1', Name: 'Tester', HasPassword: true }, { Id: 'u2', Name: 'Kids', HasPassword: false }, { Id: 'u3', Name: 'Guest', HasPassword: true }]);
   if (/\/Shows\/NextUp/.test(u)) return j({ Items: [episode(4, 1), episode(1, 3)], TotalRecordCount: 2 });
   if (/\/MediaSegments\//.test(u)) return j({ Items: [{ Type: 'Intro', StartTicks: 3000000000, EndTicks: 4000000000 }, { Type: 'Outro', StartTicks: 8000000000, EndTicks: 9000000000 }] });

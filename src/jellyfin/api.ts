@@ -478,11 +478,15 @@ export interface PlayReport {
   EventName?: string;
 }
 
-/** /Items/{id}/Images/{type}: exact-size request (the TV draws images at their natural size) */
+/**
+ * /Items/{id}/Images/{type}: exact-size request (the TV draws images at their natural size; Maple scales
+ * with visible jaggies and at a high paint cost, so never a bigger image scaled down). JPEG quality 90
+ * for cards (q60/75 showed blocks; 6-13 KB per card), 85 for full-screen backdrops (~53 KB vs 26 KB at q60)
+ */
 export function imageUrl(id: string, type: string, w: number, h: number, tag?: string, index?: number): string {
   return (
     settings.server + '/Items/' + id + '/Images/' + type + (index !== undefined ? '/' + index : '') +
-    qs({ fillWidth: w, fillHeight: h, quality: w >= 600 ? 60 : 75, format: 'Jpg', tag: tag })
+    qs({ fillWidth: w, fillHeight: h, quality: w >= 600 ? 85 : 90, format: 'Jpg', tag: tag })
   );
 }
 

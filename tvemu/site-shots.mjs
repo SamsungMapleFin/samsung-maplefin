@@ -111,6 +111,40 @@ export const TESTS = [
     },
   },
   {
+    name: 'player-quality',
+    async run(t) {
+      await t.eval(play('m2', 600));
+      await t.waitFor('playing', playing, 30000);
+      await pause(2500);
+      await t.key('ENTER'); // OSD up (pause)
+      await t.key('UP', 'RIGHT', 'RIGHT'); // OSD buttons: Audio / Subtitles, Scenes, Quality
+      await settled(t);
+      await t.shot('player-osd');
+      await t.key('ENTER');
+      await t.waitFor('quality picker', 'var e = document.getElementById("pick"); return !!e && e.style.visibility === "visible";');
+      await settled(t);
+      await t.shot('player-quality');
+      await t.key('RETURN', 'STOP');
+      await pause(1500);
+    },
+  },
+  {
+    name: 'settings',
+    async run(t) {
+      await t.eval(nav('home'));
+      await t.waitFor('home', 'var h = document.getElementById("h-rows"); return !!h && h.innerHTML.indexOf("Continue Watching") >= 0;');
+      await pause(1500);
+      await t.key('UP', 'RIGHT', 'RIGHT', 'ENTER');
+      await t.waitFor('settings panel', 'var e = document.getElementById("info"); return !!e && e.style.visibility === "visible";');
+      await settled(t);
+      await t.shot('settings');
+      await t.key('DOWN', 'ENTER'); // Media playback
+      await settled(t);
+      await t.shot('settings-playback');
+      await t.key('RETURN', 'RETURN');
+    },
+  },
+  {
     name: 'player-skip-intro',
     async run(t) {
       await t.eval(play('m2', 330));

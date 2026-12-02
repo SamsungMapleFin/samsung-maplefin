@@ -16,7 +16,7 @@ export function startFakeJellyfin(port = 0) {
     // the body is not needed: read and drop it
     req.on('data', () => {});
     req.on('end', () => {
-      if (/\/Items\/[^/]+\/Images\/|\/Trickplay\//.test(url)) return fxImage(url, res);
+      if (/\/Items\/[^/]+\/Images\/|\/Trickplay\/|\/SamsungMapleFin\/Frame\//.test(url)) return fxImage(url, res);
       // no 204: Maple's XHR never completes an empty 204 (see api.ts fire())
       const r = fixture(req.method || 'GET', url);
       res.statusCode = r.status;

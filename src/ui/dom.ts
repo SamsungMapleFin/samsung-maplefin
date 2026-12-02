@@ -75,6 +75,48 @@ export function warmImage(url: string): void {
   }
 }
 
+/**
+ * one image loaded ahead by a detached Image (paints nothing) that KEEPS it (Maple's cache + decoded
+ * copy) until the next set(): the seek transition's picture (player.ts). Completion = Image.complete
+ * (Maple 5.1's onload is unreliable), polled by the caller through ready().
+ */
+export interface Preloader {
+  /** start loading url (the same url again: nothing) */
+  set(url: string): void;
+  /** url was set last and has finished loading */
+  ready(url: string): boolean;
+  /** the url set last ('' = none) */
+  url(): string;
+  /** drop the image */
+  clear(): void;
+}
+
+export function preloader(): Preloader {
+  const st = { im: null as HTMLImageElement | null, url: '' };
+  return {
+    set(url: string): void {
+      if (!url || url === st.url) return;
+      try {
+        if (!st.im) st.im = new Image();
+        st.url = url;
+        st.im.src = url;
+      } catch (e) {
+        st.url = '';
+      }
+    },
+    ready(url: string): boolean {
+      return !!url && url === st.url && !!st.im && !!st.im.complete;
+    },
+    url(): string {
+      return st.url;
+    },
+    clear(): void {
+      if (st.im && st.url) st.im.src = '';
+      st.url = '';
+    },
+  };
+}
+
 // ---------------- server images: load queue ----------------
 // Server images are emitted as an EMPTY fixed-size box (div.si) and loaded by a queue: at most IMG_MAX
 // at a time (Maple's memory / decoder budget); entries whose box vanished are skipped. Each image is

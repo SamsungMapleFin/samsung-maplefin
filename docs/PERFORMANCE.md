@@ -22,6 +22,11 @@ Every screen update is logged by the emulator shim (`UPD <ms> <screen> x,y wxh` 
 4. **A PNG first used when an overlay opens** is decoded after the overlay's text was painted: the panel shows
    its text on a see-through background for a frame, then repaints. PNGs that are already loaded paint at once.
 5. Maple paints only between JS tasks; nothing animates during a JS block (`docs/native-player.md`).
+6. **One bounding box per task.** The changes of one JS task are painted as their union (measured: spinner +
+   pill + OSD text in one task -> `0,240 960x277`): a change above the
+   OSD and a text change inside it in the same task repaint everything between them, and the TV visibly
+   redraws the OSD. Keep such changes in separate tasks (`setTimeout(fn, 0)`), e.g. the seek transition
+   (`docs/native-player.md`).
 
 ## Measured: before / after (emulated Maple, painted kpx per key, `tvemu/research-perf.mjs`)
 
@@ -67,6 +72,7 @@ There is no virtual DOM. Elements are built once, then only their properties cha
 | `buildOnce` | A container's skeleton (screen roots, overlays, plugin holders), built once. Nested markup is fine here. |
 | `preloadUiPngs`, `preparePlayInfo` | Overlay PNGs decoded at boot. The info panel is built hidden at boot, so the first open is a visibility change. |
 | `warmImage` | Prefetch (details poster / logo) into Maple's cache without a JS string copy. |
+| `preloader` | One image loaded ahead by a detached `Image` that keeps it until the next `set()`; `ready(url)` polls `.complete`. The seek transition's picture (prefetched while the seek preview rests). |
 
 Also:
 

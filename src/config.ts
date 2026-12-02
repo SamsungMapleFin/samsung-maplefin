@@ -22,7 +22,7 @@ export const DEBUG_BUILD = __DEBUG__;
 
 export const config = {
   clientName: 'SamsungMapleFin',
-  version: '0.5.33',
+  version: '0.5.34',
   /** native Jump only after Play() + this (and >= 3 time updates): an early JumpForward reset the TV */
   jumpSafeMs: 5000,
   /** Stop()/restart no sooner than this after Play() */
@@ -64,12 +64,14 @@ export const config = {
   bootDelayMs: 300,
   /** heartbeat log line (DOM size, images, backdrop state); 0 = off */
   heartbeatMs: 5000,
-  /** ImageViewer: min gap between swaps, wait for decode, no swap within this time after a key */
-  ivMinGapMs: 1500,
+  /** ImageViewer: min gap between swaps, wait for decode, no swap within this time after a key.
+   * One call in flight stays the rule (overlapping calls reset the TV in 0.3.x); the waits around it
+   * were 1500 / 1000 / 700 ms until 0.5.34, cut so a backdrop follows a resting focus "almost at once" */
+  ivMinGapMs: 600,
   ivDoneTimeoutMs: 3000,
-  ivKeyQuietMs: 1000,
-  /** big text blocks (hero) follow focus only after it rested this long */
-  heroRestMs: 700,
+  ivKeyQuietMs: 300,
+  /** big text blocks (hero) follow focus only after it rested this long (key repeat ~110-200 ms: a held key never rests) */
+  heroRestMs: 300,
 };
 
 /** where the app's own PNG assets live: next to app.js (hot-loaded dev builds come from the dev

@@ -21,7 +21,11 @@
     if (!S.paused && !S.frozen) { S.t += 1000; cb('OnCurrentPlayTime', S.t); }
     S.timer = setTimeout(tick, 1000);
   }
+  // window.EMU_STILL (tests): the stand-in picture stays as it is (its full-screen repaint on Stop / Play
+  // would hide the app's own repaints in the UPD log); window.EMU_STAY: a new stream reports its start
+  // position once and then stands (a seek arrives, then nothing ticks)
   function picture(url) {
+    if (window.EMU_STILL) return;
     var m = /^(https?:\/\/[^\/]+)\/(?:[A-Za-z]+\/)*?(?:Videos|Hls|Items)\/([0-9a-zA-Z_]+)\//.exec(String(url));
     el.style.backgroundColor = '#000000';
     el.innerHTML = m ? '<img src="' + m[1] + '/Items/' + m[2] + '/Images/Backdrop/0?fillWidth=960&fillHeight=540&quality=80&format=Jpg" width="960" height="540" style="position:absolute;left:0px;top:0px">' : '';
@@ -31,7 +35,7 @@
     S.t = (sec || 0) * 1000;
     S.playing = true;
     S.paused = false;
-    S.frozen = false;
+    S.frozen = !!window.EMU_STAY;
     // window.EMU_HOLD (tests): the stream "opens" only once it is released
     setTimeout(function go() {
       if (!S.playing) return;
@@ -49,7 +53,7 @@
   // window.EMU_STOP_MS (tests): Stop() blocks the JS thread like the TV's Stop() of a stream that is
   // still opening (tvemu/research-player.mjs: 1-15 s in the firmware's own player)
   el.Stop = function () { var t0 = new Date().getTime(); if (window.EMU_STOP_MS) { while (new Date().getTime() - t0 < window.EMU_STOP_MS) {} }
-    alert('[emu] player Stop block ' + t0 + '..' + new Date().getTime()); S.playing = false; clearTimeout(S.timer); el.innerHTML = ''; el.style.backgroundColor = ''; return 1; };
+    alert('[emu] player Stop block ' + t0 + '..' + new Date().getTime()); S.playing = false; clearTimeout(S.timer); if (!window.EMU_STILL) { el.innerHTML = ''; el.style.backgroundColor = ''; } return 1; };
   el.Pause = function () { S.paused = true; return 1; };
   el.Resume = function () { S.paused = false; return 1; };
   el.JumpForward = function (s) { S.t += s * 1000; return 1; };

@@ -124,5 +124,7 @@
   "sizeXLarge": "ExtraLarge",
   "none": "None",
   "default": "Default",
-  "people": "People"
+  "people": "People",
+  "backdrop": "Backdrop",
+  "trickplay": "Trickplay"
 }

@@ -102,9 +102,16 @@ function Image() {
   this.width = 0; this.height = 0; this._attr = {};
   this.setAttribute = function (k, v) { self._attr[k] = v; };
   this.getAttribute = function (k) { return self._attr[k] === undefined ? null : self._attr[k]; };
-  this.__defineSetter__('src', function (v) { if (v) __dom.preload++; self._src = v; self.complete = !!v; });
+  this.__defineSetter__('src', function (v) { if (v) { __dom.preload++; __preloads.push(String(v)); } self._src = v; });
   this.__defineGetter__('src', function () { return self._src; });
+  // loads at once, except urls matching __imgHold (a slow / failing server image)
+  this.__defineGetter__('complete', function () { return !!self._src && !(__imgHold && __imgHold.test(self._src)); });
 }
+/** every detached Image load (url), and a regex of urls that stay loading */
+var __preloads = [];
+/** request bodies ("METHOD url body") */
+var __bodies = [];
+var __imgHold = null;
 
 var __head = __el('head', 'head');
 document.getElementById = function (id) { return __els[id] || null; };
@@ -201,6 +208,7 @@ function XMLHttpRequest() {
   x.send = function (body) {
     __http.push(x._m + ' ' + x._u);
     __httpAll.push(x._m + ' ' + x._u);
+    if (body) __bodies.push(x._m + ' ' + x._u + ' ' + body);
     // like Maple 5.1: a DELETE / PUT is never sent and never completes (readyState stays 1)
     if (x._m === 'DELETE' || x._m === 'PUT') return;
     setTimeout(function () {

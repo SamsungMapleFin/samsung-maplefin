@@ -46,4 +46,4 @@ Research knobs (see `docs/native-player.md`):
 - `TVEMU_ENV=HWSHIM_PLAYER=1`: the REAL native player. Globals the skipped TV boot would create become null devices; it then opens HLS streams (no decoder, no events).
 - `TVEMU_STDOUT=1` (+ `HWSHIM_LINEBUF=1`): the firmware's own stdout in `out/stdout.log`.
 - `research-paint.mjs` and `research-player.mjs`: the experiments behind the seek transition (`--tests research-paint`).
-- `page/EmuPlayer.js`: `window.EMU_STOP_MS` makes `Stop()` block the JS thread; `window.EMU_HOLD` keeps a new stream opening.
+- `page/EmuPlayer.js`: `window.EMU_STOP_MS` makes `Stop()` block the JS thread; `window.EMU_HOLD` keeps a new stream opening; `window.EMU_STILL` keeps the stand-in picture (no full-screen repaint on Stop / Play); `window.EMU_STAY` makes a new stream report its start once and then stand still.

@@ -1,6 +1,7 @@
 // Persisted app settings (one JSON blob in platform storage).
 import { config, STREAM_PREFS, type StreamPref } from './config';
 import type { Storage } from './platform/types';
+import { t } from './i18n';
 
 export interface Settings {
   server: string;
@@ -35,13 +36,25 @@ export interface Settings {
   autoNext: boolean;
   /** native HLS (server plugin): AC3 5.1 instead of AAC stereo; the TV downmixes */
   audio51: boolean;
+  /** what the seek transition shows until the video is at the target (player.ts xfShow) */
+  seekPicture: SeekPicture;
 }
+
+/** picture while seeking: nothing (spinner + time only), the item's backdrop, the trickplay
+ *  thumbnail, or the real video frame from the server plugin ('frame-jpg'); all at native size */
+export type SeekPicture = 'none' | 'backdrop' | 'trickplay' | 'frame';
+export const SEEK_PICTURES: SeekPicture[] = ['frame', 'trickplay', 'backdrop', 'none'];
 
 export type SubSize = 'small' | 'normal' | 'large' | 'xlarge';
 export const SUB_SIZES: SubSize[] = ['small', 'normal', 'large', 'xlarge'];
 
 /** quality choices (Mb/s); 0 = default */
 export const BITRATES = [0, 15, 10, 8, 6, 4, 3, 2];
+
+/** a quality choice as shown (Settings, the player's track menu) */
+export function bitrateText(m: number): string {
+  return m ? m + ' Mb/s' : t('auto') + ' (' + Math.round(config.maxStreamingBitrate / 1000000) + ' Mb/s)';
+}
 
 /** jellyfin-web's MediaSegmentAction values */
 export type SegmentAction = 'None' | 'AskToSkip' | 'Skip';
@@ -76,6 +89,7 @@ export const settings: Settings = {
   subBox: true,
   autoNext: false,
   audio51: false,
+  seekPicture: 'frame',
   segmentActions: { Intro: 'AskToSkip', Recap: 'AskToSkip', Commercial: 'Skip', Preview: 'AskToSkip', Outro: 'AskToSkip' },
 };
 
@@ -105,6 +119,7 @@ export function loadSettings(storage: Storage): void {
   if (typeof o.subBox === 'boolean') settings.subBox = o.subBox;
   if (typeof o.autoNext === 'boolean') settings.autoNext = o.autoNext;
   if (typeof o.audio51 === 'boolean') settings.audio51 = o.audio51;
+  if (typeof o.seekPicture === 'string' && SEEK_PICTURES.indexOf(o.seekPicture as SeekPicture) >= 0) settings.seekPicture = o.seekPicture as SeekPicture;
   if (typeof o.maxBitrateMbps === 'number' && BITRATES.indexOf(o.maxBitrateMbps) >= 0) settings.maxBitrateMbps = o.maxBitrateMbps;
   const sa = o.segmentActions as { [k: string]: unknown } | undefined;
   if (sa && typeof sa === 'object') {

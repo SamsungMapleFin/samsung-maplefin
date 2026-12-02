@@ -39,7 +39,9 @@ your Jellyfin server.
 | Player: seek preview and subtitles | Audio and subtitle selection |
 | ![Search](docs/gallery/search-results.png) | ![Server selection](docs/gallery/server.png) |
 | Search | Server selection on first start |
-| ![Skip intro](docs/gallery/player-skip-intro.png) | |
+| ![Skip intro](docs/gallery/player-skip-intro.png) | ![Player controls with Quality](docs/gallery/player-osd.png) |
+| ![Quality during playback](docs/gallery/player-quality.png) | ![Settings](docs/gallery/settings.png) |
+| ![Settings: media playback](docs/gallery/settings-playback.png) | |
 | Skip intro, recap, credits and commercials | |
 
 Rendered by the TV's own browser: Maple 5.1 from the 2010 C-series firmware, run in the emulator

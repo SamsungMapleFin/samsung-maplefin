@@ -6,7 +6,7 @@ import { IMG, config, STREAM_PREFS } from '../config';
 import { log, recentLines } from '../debug';
 import { activeMode, streamEnv } from '../jellyfin/stream';
 import type { Key } from '../platform/types';
-import { BITRATES, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, SUB_SIZES, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
+import { BITRATES, SEEK_PICTURES, bitrateText, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, SUB_SIZES, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
 import { asset, byId, div, esc, mk, setClass, setHtml, vis } from './dom';
 import { GLYPHS, LANGS, langName, loadLang, t, uiLang } from '../i18n';
 import { type PickItem, openPicker } from './picker';
@@ -26,7 +26,7 @@ let SHAPE: { [j: number]: string } = {};
 /** the settings, grouped: the first page lists the sections, OK opens one, RETURN goes back */
 const SECTIONS: { [id: string]: string[] } = {
   general: ['lang', 'iv'],
-  playback: ['quality', 'transcode', 'audio', 'autonext', 'segments', 'mode'],
+  playback: ['quality', 'transcode', 'audio', 'seekpic', 'autonext', 'segments', 'mode'],
   subtitles: ['subs', 'subsize', 'subbox'],
   account: ['server', 'logs', 'logout'],
 };
@@ -70,6 +70,7 @@ function label(id: string): string {
   if (id === 'subbox') return t('textBackground') + ': ' + (settings.subBox ? t('default') : t('none'));
   if (id === 'segments') return t('segActions');
   if (id === 'audio') return t('audioChannels') + ': ' + (settings.audio51 ? '5.1 (AC3)' : '2.0');
+  if (id === 'seekpic') return t('seekPicture') + ': ' + seekPictureName(settings.seekPicture);
   if (id === 'autonext') return t('autoNext') + ': ' + yesNo(settings.autoNext);
   if (id === 'quality') return t('quality') + ': ' + bitrateText(settings.maxBitrateMbps);
   if (id === 'transcode') return t('transcoding') + ': ' + yesNo(settings.videoTranscode);
@@ -295,10 +296,6 @@ function rowY(): number {
   return PY + (I.sec ? SEC_Y : SET_Y) + (I.idx - I.first) * 36;
 }
 
-function bitrateText(m: number): string {
-  return m ? m + ' Mb/s' : t('auto') + ' (' + Math.round(config.maxStreamingBitrate / 1000000) + ' Mb/s)';
-}
-
 /** streaming quality limit (next playback start) */
 function pickQuality(): void {
   const items: PickItem[] = [];
@@ -307,6 +304,22 @@ function pickQuality(): void {
     settings.maxBitrateMbps = Number(v);
     saveSettings();
     log('settings', 'maxBitrateMbps=' + v + ' (next playback start)');
+    setRow(I.idx);
+  }, undefined, { rowY: rowY() });
+}
+
+function seekPictureName(v: string): string {
+  return v === 'frame' ? t('videoFrame') : v === 'trickplay' ? t('trickplay') : v === 'backdrop' ? t('backdrop') : t('none');
+}
+
+/** what the seek transition shows (player.ts xfShow); applies to the next seek */
+function pickSeekPicture(): void {
+  const items: PickItem[] = [];
+  for (let i = 0; i < SEEK_PICTURES.length; i++) items.push({ label: seekPictureName(SEEK_PICTURES[i]), value: SEEK_PICTURES[i] });
+  openPicker(t('seekPicture'), items, settings.seekPicture, function (v: string) {
+    settings.seekPicture = v as (typeof SEEK_PICTURES)[number];
+    saveSettings();
+    log('settings', 'seekPicture=' + v);
     setRow(I.idx);
   }, undefined, { rowY: rowY() });
 }
@@ -408,6 +421,9 @@ function activate(): void {
     return;
   } else if (id === 'quality') {
     pickQuality();
+    return;
+  } else if (id === 'seekpic') {
+    pickSeekPicture();
     return;
   } else if (id === 'mode') {
     const i = STREAM_PREFS.indexOf(settings.streamMode);

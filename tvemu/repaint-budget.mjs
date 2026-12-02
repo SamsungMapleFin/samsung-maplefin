@@ -75,6 +75,7 @@ export const REPAINT_BUDGET = {
       // overlays: drawn in ONE go (a panel whose PNG arrives later paints the text first, then itself again)
       if (sumBudget && sum > sumBudget) bad.push(label + ': ' + sum + ' kpx painted in total > ' + sumBudget + ' (drawn twice? ' + u.map((r) => r.x + ',' + r.y + ' ' + r.w + 'x' + r.h).join('; ') + ')');
       if (kpx(max) > budget) bad.push(label + ': ' + kpx(max) + ' kpx > ' + budget + ' (' + u.map((r) => r.x + ',' + r.y + ' ' + r.w + 'x' + r.h).join('; ') + ')');
+      return u;
     }
     await t.eval(PROBE);
     await t.eval('SamsungMapleFin.cmd({ cmd: "navigate", text: "home" }); return true;');
@@ -140,6 +141,7 @@ export const REPAINT_BUDGET = {
     await move('player: INFO (OSD)', key('INFO'), 460);
     await move('player: DOWN (buttons)', key('DOWN'), 60);
     await move('player: RIGHT (button)', key('RIGHT'), 60);
+    await move('player: RIGHT (quality)', key('RIGHT'), 60);
     await move('player: RIGHT (info)', key('RIGHT'), 60);
     await move('player: ENTER (info panel)', key('ENTER'), 360, 360);
     await move('info panel: RETURN', key('RETURN'), 360);
@@ -147,6 +149,32 @@ export const REPAINT_BUDGET = {
     await move('player: RIGHT (seek preview)', key('RIGHT'), 650);
     await move('player: RIGHT (seek preview)', key('RIGHT'), 650);
     await move('player: RETURN (cancel seek)', key('RETURN'), 650);
+    // seek transition per "picture while seeking" (OK -> restart -> first time update at the target):
+    // picture, spinner and pill live ABOVE the OSD (y < 290) and are painted in tasks of their own; the
+    // OSD's own changes (bubble, time, state, preview thumbnail) stay inside the OSD box. No repaint may
+    // span both (Maple paints one bounding box per task: such a box redrew the whole OSD on the TV) and
+    // none is full screen. (The stand-in video stays still: EMU_STILL; the new stream stands: EMU_STAY.)
+    await t.eval('window.EMU_STILL = true; window.EMU_STAY = true; return 1;');
+    const full = (r) => r.w >= 960 && r.h >= 540;
+    const crosses = (r) => r.y < 286 && r.y + r.h > 290;
+    // [mode, max rect budget, picture box kpx (m2: trickplay 320x136, frame 658x280)]; measured max rect:
+    // none / trickplay 60 (the subtitle box 840x72), frame 184 (the picture)
+    const SEEK = [['none', 80, 0], ['trickplay', 80, 44], ['frame', 230, 184]];
+    for (const [mode, budget, box] of SEEK) {
+      await t.eval('SamsungMapleFin.subs.settings.seekPicture = "' + mode + '"; return 1;');
+      await move('player: RIGHT (preview, ' + mode + ')', key('RIGHT'), 650);
+      const u = await move('player: ENTER (seek, ' + mode + ')', key('ENTER'), budget);
+      const fs = u.filter(full);
+      if (fs.length) bad.push('seek (' + mode + '): ' + fs.length + ' full-screen repaint(s)');
+      const cr = u.filter(crosses);
+      if (cr.length) bad.push('seek (' + mode + '): ' + cr.length + ' repaint(s) span the picture area and the OSD: ' + cr.map((r) => r.x + ',' + r.y + ' ' + r.w + 'x' + r.h).join('; '));
+      const pic = u.filter((r) => box > 0 && r.y < 286 && kpx(r) >= box * 0.9);
+      const osd = u.filter((r) => r.y >= 290);
+      rows.push('  seek (' + mode + '): picture box ' + box + ' kpx painted ' + pic.length + 'x, OSD-box rects ' + osd.length + ' (max ' + osd.reduce((m, r) => Math.max(m, kpx(r)), 0) + ' kpx), full screen ' + fs.length + 'x, crossing ' + cr.length + 'x, ' + u.length + ' upd, sum ' + u.reduce((a, r) => a + kpx(r), 0) + ' kpx');
+      const arrived = await t.eval('return document.getElementById("p-spin").style.visibility;');
+      if (arrived !== 'hidden') bad.push('seek (' + mode + '): did not arrive (spinner ' + arrived + ')');
+    }
+    await t.eval('window.EMU_STILL = false; window.EMU_STAY = false; SamsungMapleFin.subs.settings.seekPicture = "frame"; return 1;');
     await t.eval('EMU_AT(-1); SamsungMapleFin.config.osdHideMs = 4000; return true;');
     await t.key('STOP');
     await t.waitFor('player closed', 'var s = SamsungMapleFin.app.stack; return s[s.length - 1].screen.name !== "player";', 15000);

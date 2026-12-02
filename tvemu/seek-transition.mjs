@@ -2,9 +2,15 @@
 // alone: node tvemu/run.mjs --tests seek-transition). run.mjs always sets HWSHIM_UPDLOG=1.
 // EmuPlayer knobs: EMU_STOP_MS makes Stop() block the JS thread (like the TV's native Stop of a
 // stream that is still opening), EMU_HOLD keeps the new stream "opening" (no time updates).
-// Checks: the target frame + spinner are PAINTED before the blocking Stop() starts; nothing paints
-// during the block; the spinner animates while the stream opens; the first time update at the
-// target fades the frame out (opacity steps) and removes it. Timeline: out/seek-transition.txt
+// EMU_STILL keeps the stand-in video picture as it is (its own full-screen repaints on Stop / Play
+// are not the app's).
+// Checks ("picture while seeking" = video frame, the default): the preview rest prefetched the
+// target's frame; the frame (native 658x280 for this 2.35:1 film, in the free area ABOVE the OSD, no
+// full-screen fill) + spinner are PAINTED before the blocking Stop() starts; nothing paints during the
+// block; the spinner animates while the stream opens; the first time update at the target hides the
+// frame in ONE repaint of its box (no fade). No repaint ever spans the picture area and the OSD box
+// (y >= 290) together: Maple paints one bounding box per task, and such a box redrew the whole OSD
+// on the TV (flicker). Timeline: out/seek-transition.txt
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url).pathname;
@@ -40,7 +46,7 @@ export const SEEK_TRANSITION = {
       await t.eval('SamsungMapleFin.cmd({ cmd: "playitem", text: "m2", start: 700 }); return true;');
       await t.waitFor('playing', 'var s = SamsungMapleFin.app.stack, e = s[s.length - 1]; return e.screen.name === "player" && e.screen.describe().indexOf("playing") === 0;', 30000);
       await sleep(4500); // past the "player still starting" safety delay (restartSafeMs)
-      await t.eval('return EMU_AT(705);'); // the clock stands at 11:45: the preview target is fixed
+      await t.eval('window.EMU_STILL = true; return EMU_AT(705);'); // the clock stands at 11:45: the preview target is fixed
       // preview 3 steps back (thumbnails load), then OK with a blocking Stop and a held stream
       await t.key('LEFT', 'LEFT', 'LEFT');
       await sleep(1500);
@@ -73,23 +79,38 @@ export const SEEK_TRANSITION = {
       out('paints before the block: ' + fmt(before, tOk));
       out('paints during the block: ' + (during.length ? fmt(during, tOk) : 'none'));
       out('paints while the stream opens (first 8): ' + fmt(after.slice(0, 8), tOk));
-      t.expect(before.some((u) => u.w === 960 && u.h === 540), 'the target frame (full screen) was painted BEFORE the blocking Stop()');
+      // the frame's box: 658x280 at (151,6) (m2 is 1920x818, letterboxed into 960x280 above the OSD, drawn 1:1)
+      const BOX = { x: 151, y: 6, w: 658, h: 280 };
+      const OSD_Y = 290;
+      const crosses = (u) => u.y < OSD_Y - 4 && u.y + u.h > OSD_Y;
+      const covers = (u) => u.x <= BOX.x && u.y <= BOX.y && u.x + u.w >= BOX.x + BOX.w && u.y + u.h >= BOX.y + BOX.h;
+      const full = (u) => u.w >= 960 && u.h >= 540;
+      const src = String(await t.eval('var e = document.getElementById("p-xfi"); return e.getAttribute("src") + " " + e.getAttribute("width") + "x" + e.getAttribute("height");'));
+      out('picture: ' + src.replace(/ApiKey=[^& ]*/, 'ApiKey=…'));
+      t.expect(/\/SamsungMapleFin\/Frame\/m2\.jpg\?t=\d+&w=658&h=280&MediaSourceId=ms1&/.test(src) && / 658x280$/.test(src), 'the plugin video frame at its box size 658x280 (not scaled)');
+      t.expect(before.some(covers), 'the target frame was painted BEFORE the blocking Stop()');
+      t.expect(!before.some(full), 'no full-screen repaint before the block (no opaque fill, no full-screen box toggled)');
+      t.expect(!before.some(crosses), 'no repaint spans the picture area and the OSD (the OSD is not redrawn under the picture)');
       t.expect(during.length === 0, 'nothing paints while Stop() blocks the JS thread (the frame is the still picture)');
-      const spins = after.filter((u) => u.x === 456 && u.y === 240);
+      const spins = after.filter((u) => u.x === 456 && u.y === 122); // the spinner: centre of the area above the OSD
       t.expect(spins.length >= 8, 'the spinner turns while the stream opens (' + spins.length + ' steps in ' + (tHeld - s1) + ' ms)');
-      t.expect((await t.eval('return [document.getElementById("p-xf").style.visibility, document.getElementById("p-spin").style.visibility, document.getElementById("p-busy").style.visibility].join(",");')) === 'visible,visible,visible',
+      t.expect((await t.eval('return [document.getElementById("p-xfi").style.visibility, document.getElementById("p-spin").style.visibility, document.getElementById("p-busy").style.visibility].join(",");')) === 'visible,visible,visible',
         'frame, spinner and target pill up while the stream opens');
       await t.shot('frame');
       // the stream opens: first time update at the target -> spinner off, the frame fades out
       const tRel = await t.eval('window.EMU_STOP_MS = 0; window.EMU_HOLD = false; return new Date().getTime();');
-      await t.waitFor('frame gone', 'return document.getElementById("p-xf").style.visibility === "hidden";', 10000);
-      await sleep(600);
-      const fade = updates(tRel, tRel + 3000).filter((u) => u.w === 960 && u.h === 540);
-      out('after release: full-screen paints ' + fmt(fade, tRel));
-      t.expect(fade.length >= 3, 'the frame fades out in steps (' + fade.length + ' full-screen paints)');
+      await t.waitFor('frame gone', 'return document.getElementById("p-xfi").style.visibility === "hidden";', 10000);
+      await sleep(1500);
+      const rel = updates(tRel, tRel + 1500);
+      out('after release: ' + fmt(rel.filter((u) => u.w * u.h >= 10000), tRel));
+      const hides = rel.filter(covers);
+      t.expect(hides.length === 1, 'the frame is hidden in ONE repaint of its box, no fade (' + hides.length + ' paints over the box)');
+      t.expect(!rel.some(full), 'no full-screen repaint on arrival');
+      t.expect(!rel.some(crosses) && !after.some(crosses), 'no repaint spans the picture area and the OSD while the stream opens / on arrival');
       const p = Number((/^player \w+ (\d+)\//.exec(await t.eval(desc)) || [0, -1])[1]);
       t.expect(Math.abs(p - target) < 15, 'playing at the target (' + p + ' s, asked ' + bub + ')');
       await t.shot('after');
+      await t.eval('window.EMU_STILL = false; return 1;');
       await t.key('STOP');
       await t.waitFor('back to details', 'var s = SamsungMapleFin.app.stack; return s[s.length - 1].screen.name !== "player";', 10000);
     },
