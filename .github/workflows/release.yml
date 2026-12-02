@@ -110,7 +110,10 @@ jobs:
           fi
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/plugin && chmod 600 ~/.ssh/plugin
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/plugin -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          d=$(mktemp -d) && cd "$d" && git init -q && git checkout -q -b app-release
+          # on top of the plugin's main: a push runs the workflows of the pushed commit
+          d=$(mktemp -d)
+          git clone -q --depth 1 --branch main git@github.com:SamsungMapleFin/jellyfin-plugin-samsungmaplefin.git "$d"
+          cd "$d" && git checkout -q -b app-release
           echo "$TAG" > app-release.txt
           git add app-release.txt
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
