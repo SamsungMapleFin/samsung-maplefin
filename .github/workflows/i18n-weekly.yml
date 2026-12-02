@@ -28,7 +28,7 @@ jobs:
       # with RELEASE_TOKEN the tag push itself triggers release.yml
       call_release: ${{ steps.commit.outputs.call_release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
