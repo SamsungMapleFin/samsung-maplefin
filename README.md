@@ -400,7 +400,8 @@ build from `<dev-server>/dev/`. `tools/tvkey.py <tv-ip> KEY_...` presses remote 
 | `ci.yml` → `gallery` | push, pull request | `npm run gallery:shots` in headless Chromium, uploads the screenshots as an artifact |
 | `ci.yml` → `tv-engine` | push, pull request, manual (optional `firmware_url`) | downloads the official firmware, extracts the TV's JS engine (cached) and runs the smoke tests in it. Runs only when the repository secret `SAMYGO_SECRET` is set; otherwise it is skipped with a notice |
 | `ci.yml` → `tv-render` | push, pull request, manual | the TV render tests (`tvemu/`): firmware downloaded like `tv-engine`, the prepared emulator cached, screenshots and diffs uploaded as an artifact. Needs `SAMYGO_SECRET` too |
-| `release.yml` | tag `v<version>` | checks that the tag matches `version` in `src/config.ts`, builds and packages, creates a GitHub release with the widget zip, a `widgetlist.xml` template and a changelog from the commits since the previous tag |
+| `ci.yml` → `tag` + `release` | push to `main` | after every check passed: when `version` in `src/config.ts` has no tag yet, tags `v<version>` and runs `release.yml`. Releasing = bump the version, add a `## <version>` section to `STATUS.md`, push |
+| `release.yml` | tag `v<version>`, called by `ci.yml` | checks that the tag matches `version` in `src/config.ts`, builds and packages, creates a GitHub release with the widget zip, a `widgetlist.xml` template, the highlights from the version's `STATUS.md` section and a changelog from the commits since the previous tag. The server plugin picks up the new app within the hour |
 | `i18n-weekly.yml` | weekly, manual | updates the translations to the latest jellyfin-web release; if strings changed, bumps the patch version, commits, tags and runs the release (set a `RELEASE_TOKEN` secret if you want the tag push itself to trigger `release.yml`) |
 
 ## Known limitations

@@ -59,8 +59,14 @@ jobs:
           {
             echo "## SamsungMapleFin $VER"
             echo
-            # highlights = body of the release commit ("<version>: ..." with a bullet list)
-            BODY=$(git log -1 --format=%b "$TAG")
+            # highlights = the "## <version>" section of STATUS.md (without the TV check lines),
+            # else the body of the release commit
+            BODY=$(awk -v v="$VER" '
+              /^## / { on = (index($0, "## " v " ") == 1 || $0 == "## " v); next }
+              on && /^- TV check/ { skip = 1; next }
+              on && /^- / { skip = 0 }
+              on && !skip { print }' STATUS.md | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+            [ -n "$BODY" ] || BODY=$(git log -1 --format=%b "$TAG")
             if [ -n "$BODY" ]; then
               echo "### Highlights"
               echo
