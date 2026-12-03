@@ -1,11 +1,12 @@
 // Shared entry (TV + emulator): boot sequence, key dispatch, debug state/commands.
 import { api } from './jellyfin/api';
-import { app, back, backdropState, buildChrome, current, go, markKeyActivity, register, reportError, reset, screenRoot, toast, domCounts } from './app';
+import { app, back, backdropShown, backdropState, buildChrome, current, go, markKeyActivity, register, reportError, reset, screenRoot, toast, domCounts } from './app';
 import { IMG, config } from './config';
 import { loadLang, pickLang, uiLang } from './i18n';
 import { crumb, log, setCommandHandler, setStateProvider } from './debug';
 import { startRemote } from './debug-remote';
 import { logShipNow, startLogShip } from './logship';
+import { remoteHooks, startRemoteSync } from './remote';
 import { asset, buildOnce, imgStats } from './ui/dom';
 import type { Key, Platform } from './platform/types';
 import { getStore, isLoggedIn, loadSettings, saveSettings, setStore, settings } from './settings';
@@ -55,6 +56,32 @@ export function shutdown(): string {
     /* ignore */
   }
   return 'native players stopped';
+}
+
+/**
+ * remote "restart": leave the screen (stops playback, reports), release the native planes, then reload
+ * the page; the widget's shell then loads the newest app build the server offers (tools/tvreload.sh).
+ */
+function restartApp(): void {
+  log('remote', 'restart: reloading the app');
+  // nothing may take the video plane again before the reload (a hero backdrop timer did, probably:
+  // TV 2026-12-03, the widget died after a remote restart from Home)
+  config.useImageViewer = false;
+  const s = current();
+  if (s) {
+    try {
+      s.leave();
+    } catch (e) {
+      reportError('restart', e);
+    }
+  }
+  const plane = backdropShown() !== '';
+  shutdown();
+  // TV 2026-12-03: a reload 2.5 s after the ImageViewer's Stop() + ClearScreen() killed the widget twice;
+  // with the plane released long before, the reload worked
+  setTimeout(function () {
+    location.reload();
+  }, plane ? 6000 : 2500);
 }
 
 /** leave the current screen first (stops playback, reports, clears timers), then exit the widget */
@@ -321,7 +348,13 @@ function continueBoot(): void {
   log('start', 'quiet period over, starting UI (' + flagsText() + ')');
   if (!settings.server) reset('server'); // first run: no server is built in
   else if (isLoggedIn()) {
-    detectPlugin().then(pluginHint, () => {});
+    detectPlugin().then(
+      (ok) => {
+        pluginHint(ok);
+        startRemoteSync(); // server TV view + remote control when the plugin says 'tv-remote'
+      },
+      () => {},
+    );
     loadUserPrefs();
     reset('home');
   } else reset('login');
@@ -384,6 +417,7 @@ export function boot(platform: Platform): void {
   api.deviceName = platform.deviceName();
   streamEnv.nativeHls = platform.nativeHls;
   startLogShip(); // collects from here on; sent once the server plugin says 'tv-logs'
+  remoteHooks.restart = restartApp;
   setStateProvider(debugState);
   setCommandHandler(debugCommand);
   startRemote(); // debug build only (release: empty stub)

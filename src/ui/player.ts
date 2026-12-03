@@ -7,6 +7,7 @@ import { app, back, errText, go, replace, reportError, screenRoot, setVideoMode,
 import { config, IMG } from '../config';
 import { log } from '../debug';
 import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api, backdropUrl, maxBitrate, posterUrl } from '../jellyfin/api';
+import { markHomeStale } from './home';
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
 import { type MediaSeg, loadMediaSegments, mediaSegmentAt, segmentAction, segmentTypeName } from '../jellyfin/mediasegments';
@@ -129,6 +130,9 @@ const P = {
   encodeFor: '',
   /** the native player was stopped for a new stream whose Play() has not been called yet: time
    *  updates now are stray ones of the OLD stream (they must not set the new stream's time mode) */
+  /** raw time of the last update (ms / 1000) and of the stream that was stopped for a new one */
+  lastRawT: -1,
+  stopRawT: -1,
   awaitPlay: false,
   strayTimes: 0,
   /** a stream of this item produced a time update (the start watch is over) */
@@ -153,6 +157,36 @@ export function playerState(): { state: string; posSec: number; durSec: number; 
 }
 
 /** open the player for an item (item may be passed to skip a request) */
+/** remote eval / tests: the player's live state objects (mutable) */
+export function playerInternals(): { P: typeof P; XF: typeof XF } {
+  return { P: P, XF: XF };
+}
+
+/** for the server's TV view (remote sync): what the player does and shows */
+export function playerRemote(): { [k: string]: unknown } {
+  const s = P.stream;
+  const area = app.platform.player.area ? app.platform.player.area() : null;
+  return {
+    state: P.state,
+    pos: Math.round(P.posSec * 10) / 10,
+    dur: Math.round(P.durSec),
+    item: P.itemId,
+    ms: s ? s.mediaSourceId : '',
+    title: P.item ? P.item.Name : '',
+    video: P.active && P.state !== 'idle' && P.state !== 'error',
+    area: area,
+    timeMode: P.timeMode,
+    offset: s ? s.offsetSec : 0,
+    method: s ? s.method : '',
+    seekPending: P.seekPending,
+    seekTarget: P.seekPending ? P.seekPendingTarget : P.seekTarget,
+    transition: XF.on,
+    osd: P.osdVisible,
+    error: P.error,
+    url: P.url,
+  };
+}
+
 export function playItem(id: string, startSec: number, item?: Item, sel?: TrackSel): void {
   go('player', { id: id, start: startSec, item: item, sel: sel });
 }
@@ -472,6 +506,15 @@ const events = {
     }
     const off = P.stream ? P.stream.offsetSec : 0;
     const t = ms / 1000;
+    // the old stream can still report AFTER the new Play() (TV 2026-12-03, ResumePlay: t=2014.334 of the
+    // stopped stream 140 ms after Play): the same time as at the Stop, long before any new stream could
+    // play (its first update came >= 3.7 s after Play in every log)
+    if (P.timesSincePlay === 0 && P.stopRawT >= 0 && t >= P.stopRawT - 0.5 && t - P.stopRawT < 3 && new Date().getTime() - P.playCallAt < 2000) {
+      log('player', 'stray time update t=' + t + ' of the stopped stream (' + (new Date().getTime() - P.playCallAt) + ' ms after Play) ignored');
+      return;
+    }
+    P.lastRawT = t;
+    P.stopRawT = -1;
     const L = P.seg;
     if (L) {
       // OnCurrentPlayTime restarts at ~0 per segment; handle PTS-continuous time as well
@@ -883,7 +926,9 @@ function start(startSec: number): void {
     player.play(P.rawUrl, startSec);
     return;
   }
-  const itemP: Promise<Item> = P.item ? Promise.resolve(P.item) : api.item(P.itemId);
+  // the full item from the cache / one shared request (ensureTrick asks for it at the same time: TV
+  // 2026-12-03, two 62 KB GETs of the same item per start)
+  const itemP: Promise<Item> = P.item ? Promise.resolve(P.item) : cachedApi.item(P.itemId);
   itemP
     .then((it) => {
       if (gen !== P.gen) return null;
@@ -1019,6 +1064,21 @@ function reseek(target: number): void {
   P.error = '';
   setState('loading');
   showOsd();
+  if (config.seekMode === 'resume') {
+    // experiment: the full playlist, the TV seeks itself (ResumePlay)
+    s.path = s.path.replace(/([?&])SmfStartSec=[^&]*&?/i, '$1').replace(/[?&]$/, '');
+    s.offsetSec = 0;
+    s.playerStartSec = target;
+    s.startTag = false;
+    P.posSec = target;
+    P.expectSec = target;
+    P.url = resolveStreamUrl(s);
+    log('play', 're-seek in session ' + s.playSessionId + ' to ' + Math.round(target) + ': full playlist + ResumePlay (seekMode resume)');
+    playNow(P.url, target, s.container);
+    report('progress');
+    updateOsd();
+    return;
+  }
   s.path = setParam(s.path, 'SmfStartSec', Math.floor(target));
   s.offsetSec = target;
   s.playerStartSec = 0;
@@ -1035,6 +1095,7 @@ function reseek(target: number): void {
 /** stop the native player + tell the server (position, stop transcode) */
 function finish(): void {
   if (P.itemId) cachedApi.forget(itemKey(P.itemId)); // resume position changed
+  markHomeStale();
   P.gen++;
   if (P.warmAbort) {
     log('play', 'warmup cancelled after ' + (new Date().getTime() - P.warmT0) + ' ms');
@@ -1202,6 +1263,9 @@ function loadItemSegments(): void {
 }
 
 /** time update: act when the position enters a segment with an action */
+/** no skip prompt / auto skip with less than this left of the segment */
+const SKIP_MIN_LEFT = 8;
+
 function checkMediaSegments(): void {
   if (!P.msegs.length) return;
   const i = mediaSegmentAt(P.msegs, P.posSec);
@@ -1209,6 +1273,12 @@ function checkMediaSegments(): void {
   if (i < 0 || P.msegDone[i] || P.state !== 'playing' || P.seekPending || P.seekTarget >= 0) return;
   P.msegDone[i] = true;
   const sg = P.msegs[i];
+  if (sg.end - P.posSec < SKIP_MIN_LEFT) {
+    // e.g. a seek to the end of the intro landed at the start of its playlist segment, 2-3 s before
+    // the end (TV 2026-12-03: the prompt came, OK restarted the stream at the same place)
+    log('segments', sg.type + ' ends in ' + Math.round(sg.end - P.posSec) + ' s: no skip');
+    return;
+  }
   if (segmentAction(sg.type) === 'Skip') {
     log('segments', 'auto skip ' + sg.type + ' ' + Math.round(sg.start) + '-' + Math.round(sg.end) + ' s');
     // we are inside the player's time callback: Stop()/Play() must run outside it (see onEnded)
@@ -1393,7 +1463,7 @@ function ensureTrick(): void {
     return;
   }
   const id = P.itemId;
-  api.item(id).then(
+  cachedApi.item(id).then(
     (it) => {
       if (P.itemId !== id) return;
       if (P.item && !P.item.Chapters && it.Chapters) P.item.Chapters = it.Chapters;
@@ -2029,6 +2099,7 @@ function xfRelease(): void {
 function stopForNew(): void {
   P.awaitPlay = true;
   P.strayTimes = 0;
+  P.stopRawT = P.lastRawT;
   app.platform.player.stop();
 }
 
@@ -2108,19 +2179,25 @@ function commitSeek(): void {
   const settled = P.state === 'playing' && (P.timesSincePlay >= 3 || config.jumpSafeMs === 0) && new Date().getTime() - P.playCallAt > config.jumpSafeMs;
   // plugin HLS: always the re-seek in the session (TV log 2026-12-01: a native forward jump there did not
   // arrive within 3 s and was restarted anyway); the native jump stays for direct play
-  const nativeOk = s.canJump && delta > 0 && !(s.hls && P.jumpBroken) && !canReseek(s);
+  // experiment (seekMode jump): native JumpForward / JumpBackward on plugin HLS as well, both directions
+  // only the plugin's HLS was measured (2026-12-03); Jellyfin's own HLS ignored backward jumps (0.5.9)
+  const jumpMode = config.seekMode === 'jump' && canReseek(s);
+  // a trimmed playlist starts at offsetSec: nothing before it can be reached by a jump (TV 2026-12-03:
+  // JumpBackward -3410 s from a playlist trimmed at 120 s stayed at 134 s)
+  const nativeOk = s.canJump && (jumpMode ? delta !== 0 && target >= s.offsetSec + 1 : delta > 0 && !(s.hls && P.jumpBroken) && !canReseek(s));
   if (nativeOk && !settled) {
     log('seek', 'native jump unsafe (state ' + P.state + ', ' + P.timesSincePlay + ' time updates, ' + (new Date().getTime() - P.playCallAt) + ' ms since Play) -> restart');
   }
   if (nativeOk && settled) {
-    log('seek', 'native forward +' + delta + ' s to ' + Math.round(target));
-    seekStarted(target, 'native forward');
+    const how = delta > 0 ? 'native forward' : 'native backward';
+    log('seek', how + ' ' + (delta > 0 ? '+' : '') + delta + ' s to ' + Math.round(target) + (jumpMode ? ' (seekMode jump)' : ''));
+    seekStarted(target, how);
     deferNative(function () {
       app.platform.player.jump(delta);
       if (s.hls) {
         P.jumpTarget = target;
         clearTimeout(P.jumpCheckTimer);
-        P.jumpCheckTimer = setTimeout(checkJump, 3000);
+        P.jumpCheckTimer = setTimeout(checkJump, jumpMode ? JUMP_CHECK_EXPERIMENT_MS : 3000);
       }
     });
     return;
@@ -2162,12 +2239,21 @@ function restartAtTarget(target: number, why: string): void {
   });
 }
 
+/** seekMode jump: how long a native jump may take before it counts as failed */
+const JUMP_CHECK_EXPERIMENT_MS = 15000;
+
 function checkJump(): void {
   const s = P.stream;
   if (!s || P.jumpTarget < 0 || P.state === 'idle') return;
   const off = Math.abs(P.posSec - P.jumpTarget);
   const target = P.jumpTarget;
   P.jumpTarget = -1;
+  if (off > 20 && config.seekMode === 'jump') {
+    log('seek', 'WARN native jump did not arrive within ' + JUMP_CHECK_EXPERIMENT_MS / 1000 + ' s (pos ' + Math.round(P.posSec) + ', target ' + Math.round(target) + ', time mode ' +
+      P.timeMode + ') -> restart');
+    restartAtTarget(target, 'restart (jump did not arrive)');
+    return;
+  }
   if (off > 20) {
     P.jumpBroken = true;
     log('seek', 'native forward jump ineffective after 3 s (pos ' + Math.round(P.posSec) + ', target ' + Math.round(target) + ') -> restart, no native jumps any more');
@@ -2402,6 +2488,12 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
         seekBy(c.sec || 0);
         commitSeek();
         return 'ok';
+      case 'seek':
+        // absolute target in s (remote): like OK on a preview target
+        if (P.state === 'idle' || (!P.stream && !P.rawUrl)) return 'not playing';
+        P.seekTarget = clamp(Number(c.sec !== undefined ? c.sec : c.text) || 0, 0, Math.max(0, P.durSec ? P.durSec - 5 : 1e9));
+        commitSeek();
+        return 'seek to ' + Math.round(P.seekTarget < 0 ? P.posSec : P.seekTarget) + ' (seekMode ' + config.seekMode + ')';
       default:
         return 'unknown ' + c.cmd;
     }

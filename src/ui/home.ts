@@ -318,7 +318,23 @@ function rowSig(items: (Item | undefined)[]): string {
   return s;
 }
 
+const REFRESH = { at: 0, stale: false };
+
+/** playback ended / progress reported: the next return to Home refreshes its rows */
+export function markHomeStale(): void {
+  REFRESH.stale = true;
+}
+
+/**
+ * Continue Watching / Next Up / Favourites again: after a playback, else at most every 60 s. A RETURN
+ * from Details refreshed all three each time (TV 2026-12-03: ~200 ms of JS parsing on the key's heels,
+ * for rows that had not changed).
+ */
 function refreshDynamicRows(): void {
+  const now = new Date().getTime();
+  if (!REFRESH.stale && now - REFRESH.at < 60000) return;
+  REFRESH.stale = false;
+  REFRESH.at = now;
   refreshRow('resume', t('continueWatching'), () => api.resume(16), () => 0);
   refreshRow('nextup', t('nextUp'), () => api.nextUp(16), () => (rowIndex('resume') >= 0 ? 1 : 0));
   refreshRow('fav', t('favorites'), () => api.favorites(24), () => rowIndex('views') + 1);

@@ -441,6 +441,11 @@ export function backdropOnPlane(): boolean {
   return ivEnabled();
 }
 
+/** the picture on the hardware backdrop plane now ('' = none) */
+export function backdropShown(): string {
+  return BD.shown;
+}
+
 export function backdropState(): string {
   return (config.useImageViewer ? 'iv' : 'off') + (BD.busy ? ' busy' : '') + (BD.failed ? ' failed' : '') + (BD.url ? ' want' : '') +
     (BD.shown ? ' shown' : '') + ' swaps ' + BD.swaps;

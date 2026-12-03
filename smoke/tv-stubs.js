@@ -216,6 +216,7 @@ function XMLHttpRequest() {
       for (var i = 0; i < __routes.length; i++) {
         if (__routes[i][0].test(x._m + ' ' + x._u)) { resp = __routes[i][1]; break; }
       }
+      if (typeof resp === 'function') resp = resp(x._m + ' ' + x._u, body); // dynamic answer (null = 404)
       if (resp === '__HANG__') return; // server still transcoding: no answer (yet)
       x.readyState = 4;
       x.status = resp === null ? 404 : 200;

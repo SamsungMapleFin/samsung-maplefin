@@ -201,14 +201,21 @@ function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     headers['Content-Type'] = 'application/json';
     data = JSON.stringify(body);
   }
+  const t0 = new Date().getTime();
   return request(method, settings.server + path, headers, data).then((r) => {
     if (r.status < 200 || r.status >= 300) throw httpError(r.status, 'HTTP ' + r.status + ' ' + method + ' ' + path);
     if (!r.text) return null as unknown as T;
+    const t1 = new Date().getTime();
+    let out: T;
     try {
-      return JSON.parse(r.text) as T;
+      out = JSON.parse(r.text) as T;
     } catch (e) {
-      return r.text as unknown as T;
+      out = r.text as unknown as T;
     }
+    const t2 = new Date().getTime();
+    // where an API wait goes on the TV: the network or parsing the answer (json3 took ~35 ms per KB)
+    if (t2 - t0 >= 300) log('api', method + ' ' + path.split('?')[0] + ' ' + Math.round(r.text.length / 1024) + ' KB: network ' + (t1 - t0) + ' ms, parse ' + (t2 - t1) + ' ms');
+    return out;
   });
 }
 

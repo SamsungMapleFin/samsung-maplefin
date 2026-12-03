@@ -1,5 +1,30 @@
 # SamsungMapleFin status
 
+## 0.5.38 (verified on the TV with the plugin's TV view / remote API, 2026-12-03)
+
+- **Seeks are native jumps** (`config.seekMode = 'jump'`, flag `seekMode=trim|resume|jump`): JumpForward /
+  JumpBackward on the running stream; a restart only when the target is before the trimmed playlist's
+  start or a jump has not arrived after 15 s. Measured on the TV (copied and transcoded streams, an
+  episode and a 2:54 h film): 17 jumps 1.6-6.5 s, all within 6 s of the target; Skip Intro 3.2 s; five
+  quick jumps in a row land on the last one. Trimmed restart 6.6-8.8 s, full playlist + ResumePlay
+  8.6-10.6 s. Findings that replaced old assumptions: ResumePlay does NOT walk the earlier segments (the
+  TV reads segments 0-2, then the target's), it reports absolute time correctly; the old "native jump
+  ineffective" verdict came from a 3 s check while a jump takes 5-6.5 s.
+- **JSON.parse 14x faster** (`polyfills/extra.js`): json3 parsed in pure JS, 2235 ms for a film's 64 KB
+  item on the TV; now regex-checked + the engine's own parser (json2's method) 162-325 ms. Play to
+  Play() 7 s -> 2 s, Details data ~2.5 s -> ~0.5 s. Slow API calls are logged (`api: GET /Items/x
+  62 KB: network N ms, parse M ms`).
+- A time update of the stopped stream that comes right AFTER the new Play() (TV: t=2014.334, 140 ms
+  after Play, ResumePlay) is ignored too.
+- No skip prompt / auto skip with < 8 s left of a segment (a trimmed restart lands up to 3 s early).
+- The player fetches the full item once (it was two 62 KB GETs per start); Home refreshes its rows
+  after a playback or at most every 60 s, not on every RETURN from Details.
+- **TV view + remote control** with plugin feature `tv-remote` (`src/remote.ts`): long-poll sync with
+  the state, command results and (while an admin watches) the page rebuilt from the DOM (Maple's
+  innerHTML writes JS properties as unescaped attributes); commands incl. `eval` and `restart` (6 s after
+  releasing the ImageViewer plane: a reload 2.5 s after it killed the widget twice).
+- Tests: smoke (remote sync / commands / results / page / 404 stop; a stray time update after Play()).
+
 ## 0.5.37 (BUILT, green; NOT verified on a TV yet)
 
 - **Logs to the server.** With server plugin feature `tv-logs` (plugin `/SamsungMapleFin/Logs`) the app

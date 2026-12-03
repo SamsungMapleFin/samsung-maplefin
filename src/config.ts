@@ -22,7 +22,16 @@ export const DEBUG_BUILD = __DEBUG__;
 
 export const config = {
   clientName: 'SamsungMapleFin',
-  version: '0.5.37',
+  version: '0.5.38',
+  /**
+   * How plugin HLS starts mid-file and seeks (experiment switch, remote command "flags seekMode=..."):
+   *  - 'trim'  : a trimmed playlist (SmfStartSec) that starts at the target, Play()
+   *  - 'resume': the full playlist, ResumePlay(url, target)
+   *  - 'jump'  : seeks are native JumpForward / JumpBackward on the running stream (start as 'trim'),
+   *              a restart only before the playlist's start or when a jump does not arrive (default:
+   *              TV 2026-12-03, 17 jumps: 1.6-6.5 s, all on target; 'trim' 6.6-8.8 s, 'resume' 8.6-10.6 s)
+   */
+  seekMode: 'jump' as 'trim' | 'resume' | 'jump',
   /** native Jump only after Play() + this (and >= 3 time updates): an early JumpForward reset the TV */
   jumpSafeMs: 5000,
   /** Stop()/restart no sooner than this after Play() */

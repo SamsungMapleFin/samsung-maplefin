@@ -5,6 +5,7 @@ import { openPlayInfo } from './playinfo';
 import { IMG, config, STREAM_PREFS } from '../config';
 import { log, recentLines } from '../debug';
 import { logShipState } from '../logship';
+import { remoteSyncState } from '../remote';
 import { activeMode, streamEnv } from '../jellyfin/stream';
 import type { Key } from '../platform/types';
 import { BITRATES, SEEK_PICTURES, bitrateText, SEGMENT_ACTIONS, SEGMENT_TYPES, SUB_METHODS, SUB_SIZES, getStore, isLoggedIn, saveSettings, setStore, settings } from '../settings';
@@ -408,7 +409,7 @@ function activate(): void {
       title: t('logs'),
       rows: function () {
         const l = recentLines();
-        const out: [string, string][] = [[t('server'), logShipState()]];
+        const out: [string, string][] = [[t('server'), logShipState() + ' | TV view: ' + remoteSyncState()]];
         for (let i = Math.max(0, l.length - 19); i < l.length; i++) out.push([l[i].substring(0, 8), l[i].substring(9)]);
         return out;
       },

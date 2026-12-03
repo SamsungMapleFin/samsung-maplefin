@@ -1,5 +1,6 @@
 // Login (DOM): Quick Connect (code tiles, polling) and user + password login. Text fields are
 // edited with the TV's native IME (textinput.ts) or the on-screen keyboard fallback.
+import { startRemoteSync } from '../remote';
 import { t } from '../i18n';
 import { clampHtml } from './text';
 import { pluginHint } from './hint';
@@ -232,7 +233,13 @@ function onAuth(r: AuthResult): void {
   saveSettings();
   log('login', 'ok user=' + r.User.Name);
   stopPolling();
-  detectPlugin().then(pluginHint, () => {});
+  detectPlugin().then(
+    (ok) => {
+      pluginHint(ok);
+      startRemoteSync();
+    },
+    () => {},
+  );
   loadUserPrefs();
   reset('home');
 }

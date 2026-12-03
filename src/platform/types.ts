@@ -40,6 +40,8 @@ export interface Player {
   setEvents(ev: PlayerEvents): void;
   /** show/hide the video plane (UI is drawn over it) */
   setVisible(on: boolean): void;
+  /** the video's area on the screen (last SetDisplayArea), null when unknown */
+  area?(): { x: number; y: number; w: number; h: number } | null;
 }
 
 /**

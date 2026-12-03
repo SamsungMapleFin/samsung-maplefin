@@ -12,6 +12,9 @@ import { applySubMethod, isTextSub } from './jellyfin/tracks';
 import { subtitleProfiles } from './jellyfin/profile';
 import { settings } from './settings';
 import { recentLines } from './debug';
+import { remoteState, startRemoteSync } from './remote';
+import { playerInternals } from './ui/player';
+import { markHomeStale } from './ui/home';
 
 export function boot(): void {
   bootApp(samsung);
@@ -26,4 +29,4 @@ export function key(ev: { keyCode: number }): void {
 export const subs = { load: loadSubs, cueIndex: cueIndex, cueLines: cueLines, focus: subsFocus, applyMethod: applySubMethod, isText: isTextSub, profiles: subtitleProfiles, settings: settings };
 
 /** the in-memory log (Settings -> Logs): tests read it to explain failures */
-export { app, config, streamEnv, debugCommand as cmd, mirrorChunk as mirror, recentLines as logs };
+export { app, config, streamEnv, settings, debugCommand as cmd, mirrorChunk as mirror, recentLines as logs, remoteState, startRemoteSync as remoteStart, playerInternals as player, markHomeStale as homeStale };

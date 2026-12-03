@@ -34,6 +34,8 @@ const T = {
   started: false,
   /** display aspect (w/h) of the current video from Jellyfin; 0 = ask the player */
   aspect: 0,
+  /** last SetDisplayArea */
+  area: null as { x: number; y: number; w: number; h: number } | null,
   /** pluginObjectAudio (volume fallback), created on first use */
   audio: null as any,
   volOsd: null as HTMLElement | null,
@@ -76,6 +78,7 @@ function fitVideo(): void {
     timed('SetDisplayArea', function () {
       return p.SetDisplayArea(x, y, w, h);
     });
+    T.area = { x: x, y: y, w: w, h: h };
     log('player', 'display area ' + x + ',' + y + ' ' + w + 'x' + h + ' (aspect ' + (ar > 0 ? ar.toFixed(3) : '?') + ' from ' + src + ')');
   } catch (e) {
     log('player', 'SetDisplayArea EXC ' + e);
@@ -218,6 +221,9 @@ const player: Player = {
   },
   setEvents(ev: PlayerEvents) {
     T.ev = ev;
+  },
+  area() {
+    return T.area;
   },
   setVisible() {
     // the plugin plane is always behind the page; the UI just goes transparent

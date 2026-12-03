@@ -118,6 +118,8 @@ export const streamEnv = {
   pluginFrame: false,
   /** plugin feature 'tv-logs': POST /SamsungMapleFin/Logs takes the app's log lines */
   pluginLogs: false,
+  /** plugin feature 'tv-remote': POST /SamsungMapleFin/Remote/Sync (state, screen, admin commands) */
+  pluginRemote: false,
   nativeHls: true,
 };
 
@@ -138,13 +140,15 @@ export function detectPlugin(): Promise<boolean> {
       streamEnv.pluginTrickplay = !!f && f.join(',').indexOf('trickplay-thumb') >= 0;
       streamEnv.pluginFrame = !!f && f.join(',').indexOf('frame-jpg') >= 0;
       streamEnv.pluginLogs = !!f && f.join(',').indexOf('tv-logs') >= 0;
+      streamEnv.pluginRemote = !!f && f.join(',').indexOf('tv-remote') >= 0;
       log('stream', 'server plugin (' + streamEnv.pluginBase + ') ' + (info ? (info as { Version?: string }).Version : '?') + ' found -> ' + activeMode() +
-        ' | features ' + (f ? f.join(',') : 'none') + ' | trimmed resume ' + streamEnv.pluginStart + ' | trickplay ' + streamEnv.pluginTrickplay + ' | frame ' + streamEnv.pluginFrame + ' | logs to server ' + streamEnv.pluginLogs);
+        ' | features ' + (f ? f.join(',') : 'none') + ' | trimmed resume ' + streamEnv.pluginStart + ' | trickplay ' + streamEnv.pluginTrickplay + ' | frame ' + streamEnv.pluginFrame + ' | logs to server ' + streamEnv.pluginLogs + ' | remote ' + streamEnv.pluginRemote);
       return true;
     },
     (e: unknown) => {
       streamEnv.plugin = false;
       streamEnv.pluginLogs = false;
+      streamEnv.pluginRemote = false;
       log('stream', 'no server plugin (' + ((e as Error).message || e) + ') -> ' + activeMode());
       return false;
     },
@@ -277,7 +281,7 @@ function buildStreamRaw(itemId: string, pi: PlaybackInfo, startSec: number): Str
     base.hls = true;
     base.container = 'm3u8';
     base.path = p;
-    if (startSec > 0 && streamEnv.pluginStart) {
+    if (startSec > 0 && streamEnv.pluginStart && config.seekMode !== 'resume') {
       // the plugin drops the segments before startSec; the exact start time comes back in the
       // playlist's #EXT-X-SMF-START tag (the player screen reads it before Play)
       p = setParam(p, 'SmfStartSec', Math.floor(startSec));

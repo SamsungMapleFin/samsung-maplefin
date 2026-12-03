@@ -48,6 +48,7 @@ check(/^\d+\.\d+\.\d+$/.test(SamsungMapleFin.config.version) && SamsungMapleFin.
 // the scenario fakes player time instantly: switch the wall-clock safety delays off (checked separately below)
 SamsungMapleFin.config.jumpSafeMs = 0;
 SamsungMapleFin.config.restartSafeMs = 0;
+check(SamsungMapleFin.config.seekMode === 'jump', 'defaults: seeks are native jumps (seekMode jump)');
 check(SamsungMapleFin.config.copyStartTimeoutMs === 15000 && SamsungMapleFin.config.copyStartMaxMs === 45000, 'defaults: start watch of a copied video 15 s (45 s while buffering)');
 SamsungMapleFin.config.copyStartTimeoutMs = 0; // (the stub timers have no clock: switched on for its own checks below)
 check(SamsungMapleFin.cmd({ cmd: 'mode', text: '' }) === 'auto: plugin', 'server plugin detected -> auto: plugin');
@@ -501,6 +502,19 @@ JCPlayer.OnCurrentPlayTime(2000); __drainTo(0);
 __far = __http.join('\n');
 check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden' && __far.indexOf('WARN%20arrived%20-') >= 0 && __far.indexOf('seek%3A%20OK%20-%3E%20first%20frame') >= 0,
   'far seek: the new stream\'s 2nd time update ends the transition (spinner + pill off, WARN logged): ' + __vis('p-spin') + ' ' + __vis('p-busy'));
+// a late update of the STOPPED stream right AFTER the new Play() (TV 2026-12-03, ResumePlay: t=2014.334 of
+// the old stream 140 ms after Play): the same raw time as at the Stop -> ignored
+JCPlayer.OnCurrentPlayTime(7000); __drainTo(0);
+__routeFirst(/SmfStartSec=1440.*SmfInfo=1/, '#EXTM3U\n#EXT-X-SMF-START:1440\nseg/main/240.ts?ApiKey=tok123&q=K9\n');
+__calls = []; __http = [];
+SamsungMapleFin.key({ keyCode: 98 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(5000);
+check(/SmfStartSec=1440/.test(__calls.join(',')), 'late stray: re-seek to 20 % played: ' + __calls.join(',').substring(0, 160));
+JCPlayer.OnCurrentPlayTime(7100); __drainTo(0);
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); __drainTo(0);
+var __ls = __http.join('\n');
+check(__ls.indexOf('stray%20time%20update%20t%3D7.1') >= 0 && __ls.indexOf('WARN%20arrived') < 0 && __ls.indexOf('ERROR%20start%20check') < 0 && __vis('p-spin') === 'hidden',
+  'late stray: the old stream\'s time right after Play() is ignored, the seek arrives normally');
+__routes.shift();
 // a late time update of the STOPPED stream (before the new Play()) must not set the new stream's time mode
 __routeFirst(/SmfStartSec=1440.*SmfInfo=1/, '__HANG__');
 __calls = []; __http = [];
@@ -722,6 +736,7 @@ key(ENTER); __drain();
 check(top() === 'details', 'continue watching card -> details');
 __routeFirst(/GET .*\/UserItems\/Resume/, '{"Items":[' + __m1 + ',' + __e1 + '],"TotalRecordCount":2}');
 __ivCalls = [];
+SamsungMapleFin.homeStale(); // as after a playback: Home refreshes its rows on RETURN
 key(RETURN); __drain(); __drain();
 check(top() === 'home' && desc().indexOf('item=m1') >= 0 && __html('h-hero').indexOf('Film') >= 0,
   'back home, continue watching reordered: the focus stays on the same film (m1, now first), the hero with it: ' + desc() + ' | ' + __html('h-hero').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').substring(0, 60));
@@ -730,6 +745,7 @@ check(__ivr.indexOf('/Items/s1/') < 0, 'back home: the backdrop stays the focuse
 // the film left the row (watched to the end): the focus keeps its place
 key(ENTER); __drain();
 __routeFirst(/GET .*\/UserItems\/Resume/, '{"Items":[' + __e1 + '],"TotalRecordCount":2}');
+SamsungMapleFin.homeStale();
 key(RETURN); __drain(); __drain();
 check(top() === 'home' && desc().indexOf('item=e1') >= 0 && __html('h-hero').indexOf('Odcinek 1') >= 0, 'back home, the film left continue watching: focus on the card in its place (e1), hero with it: ' + desc());
 for (var __r = __routes.length - 1; __r >= 0; __r--) if (String(__routes[__r][0]).indexOf('UserItems') >= 0 && __routes[__r][1].indexOf('"TotalRecordCount":2') >= 0) __routes.splice(__r, 1);
@@ -907,4 +923,36 @@ SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m2' }); __drain();
 SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m1' }); __drain();
 check(countHttp(/POST .*\/SamsungMapleFin\/Logs\?/) === 1, 'logs: a 404 stops the upload (one POST, then none)');
 SamsungMapleFin.streamEnv.pluginLogs = false;
+
+// server TV view + remote control (feature 'tv-remote'): sync = state (+ page while watched) up,
+// commands down, results up on the next sync
+var __syncs = [];
+var __cmdsOnce = '[{"Id":1,"Cmd":"navigate","Text":"details:m2"},{"Id":2,"Cmd":"eval","Code":"6*7"},{"Id":3,"Cmd":"state"},{"Id":4,"Cmd":"flags","Text":"seekMode=resume"}]';
+__routeFirst(/POST .*\/SamsungMapleFin\/Remote\/Sync\?/, function (req, body) {
+  __syncs.push(body);
+  if (__syncs.length === 1) return '{"Commands":' + __cmdsOnce + ',"SyncMs":0,"Mirror":true}';
+  if (__syncs.length < 4) return '{"Commands":[],"SyncMs":0,"Mirror":true}';
+  return null; // then 404: the app backs off (60 s)
+});
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'home' }); __drain();
+SamsungMapleFin.streamEnv.pluginRemote = true;
+SamsungMapleFin.remoteStart(); // what a plugin detection with 'tv-remote' does
+__drain(); __drain();
+var __s0 = __syncs.length ? JSON.parse(__syncs[0]) : {};
+check(__syncs.length >= 3 && __s0.state && __s0.state.screen === 'home' && __s0.state.player && __s0.state.player.state === 'idle' && typeof __s0.state.tz === 'number' &&
+  __s0.state.server === 'http://jellyfin.test:8096' && !__s0.mirror,
+  'remote: first sync sends the state (screen, player, server, tz), no page before an admin watches: ' + String(__syncs[0]).substring(0, 200));
+var __s1 = __syncs.length > 1 ? JSON.parse(__syncs[1]) : {};
+var __res = {};
+for (var __r = 0; __s1.results && __r < __s1.results.length; __r++) __res[__s1.results[__r].id] = __s1.results[__r].result;
+check(top() === 'details' && __res[1] === 'ok' && __res[2] === '42' && String(__res[3]).indexOf('"screen":"details"') >= 0 && SamsungMapleFin.config.seekMode === 'resume',
+  'remote: commands run (navigate, eval, state, flags) and their results go back with the next sync: ' + JSON.stringify(__res).substring(0, 200));
+check(typeof __s1.mirror === 'string' && __s1.mirror.indexOf('id="base"') >= 0 && __s1.mirror.indexOf('id="scr"') >= 0, 'remote: watched -> the page (#app innerHTML) goes with the sync: ' + String(__s1.mirror).substring(0, 80));
+var __s2 = __syncs.length > 2 ? JSON.parse(__syncs[2]) : {};
+check(__s2.mirror === undefined, 'remote: an unchanged page is not sent again');
+var __n404 = __syncs.length;
+__drain();
+check(__syncs.length === __n404, 'remote: after a 404 the sync stops (no timer left running)');
+SamsungMapleFin.cmd({ cmd: 'flags', text: 'seekMode=trim' });
+SamsungMapleFin.streamEnv.pluginRemote = false;
 if (__fail) print('FAILED ' + __fail); else print('OK');
