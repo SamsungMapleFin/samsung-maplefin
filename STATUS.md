@@ -1,5 +1,35 @@
 # SamsungMapleFin status
 
+## 0.5.37 (BUILT, green; NOT verified on a TV yet)
+
+- **Logs to the server.** With server plugin feature `tv-logs` (plugin `/SamsungMapleFin/Logs`) the app
+  POSTs its log lines (text/plain, batches of <= 300, every 4 s while there is something new, 0.7 s after
+  an error line, heartbeat lines once a minute) with the device id, app version and an app-start id.
+  Lines from the very start are buffered (<= 1500) until the plugin is detected; a failed POST retries
+  after 30 s, a 404 (old plugin / logs off on the server) stops it. Settings -> Logs: first row shows
+  "N lines sent". Admins read them in Jellyfin (Dashboard -> "SamsungMapleFin TV logs", live) or via
+  `GET /SamsungMapleFin/Logs/{deviceId}/text?boot=last&ApiKey=...` (see the plugin README).
+- **Seek transition stuck over a playing video (TV report 2026-12-02: after Skip Intro / recap / a
+  seek, the loading pill + spinner stayed, audio and subtitles ran, no picture).** The transition only
+  ended when the position came within 20 s of the target (else after 90 s). Two fixes:
+  - a time update between Stop() and the new stream's Play() (a late one of the STOPPED stream) is
+    ignored and logged (`stray time update ... ignored`); before, it could decide the new stream's time
+    mode (abs / rel) and put the position tens of seconds off for the whole stream;
+  - after a restart / re-seek (Play() after OK) the new stream's 2nd time update is the arrival wherever
+    it is (`WARN arrived N s off the target ...`); the 90 s guard now logs (`WARN seek transition still
+    up ...`) and, when the video runs, ends the seek too.
+  Server finding (Jellyfin ffmpeg logs + reproduction on the server): with a COPIED video (0.5.36
+  DirectStream) Jellyfin's `-ss <t> -copyts` restart produces a first segment that starts 8-10 s AFTER t
+  (S03E07: -ss 858.5 -> first PTS 868.0, every later segment shifted by the same 10 s), so after a seek
+  the picture is ~10 s later than the position the app shows (subtitles early by as much in 'rel' time
+  mode). Not fixed yet: needs the TV's time mode from the logs first.
+- Tests: smoke (far arrival ends the transition on the 2nd update + WARN; a stray time update ignored;
+  log batches POSTed with device / version / boot id, 404 stops the upload); `npm run test:tv` green
+  (no golden changes).
+- TV check: needs plugin 0.2.14+ (feature `tv-logs`). Play an episode with an intro, skip it / seek a
+  few times; then Dashboard -> SamsungMapleFin TV logs: lines `time mode ...`, `seek: OK -> first frame
+  ... pos X, target Y`, any `stray` / `WARN arrived` / `WARN seek transition`.
+
 ## 0.5.36 (BUILT, green; NOT verified on a TV yet)
 
 - **Transcoding only when needed** (the Settings -> Media playback "Transcoding" switch is gone; an old

@@ -127,6 +127,10 @@ const P = {
   encodeWhy: '' as '' | 'fallback' | 'remembered',
   /** the item the remembered list was checked for */
   encodeFor: '',
+  /** the native player was stopped for a new stream whose Play() has not been called yet: time
+   *  updates now are stray ones of the OLD stream (they must not set the new stream's time mode) */
+  awaitPlay: false,
+  strayTimes: 0,
   /** a stream of this item produced a time update (the start watch is over) */
   copyOk: false,
   /** start watch of a copied stream: no time update in time -> fallback to an encode */
@@ -458,6 +462,10 @@ function selfCheck(t: number, off: number): void {
 const events = {
   onTime(ms: number) {
     if (P.state === 'idle') return;
+    if (P.awaitPlay) {
+      if (P.strayTimes++ === 0) log('player', 'stray time update t=' + ms / 1000 + ' of the stopped stream ignored');
+      return;
+    }
     if (!P.copyOk) {
       P.copyOk = true;
       clearTimeout(P.watchTimer);
@@ -475,6 +483,7 @@ const events = {
         log('player', 'segment time is absolute (t=' + t + ' in segment ' + i + ')');
       }
       P.posSec = P.timeMode === 'abs' ? t : L.starts[i] + t;
+      P.timesSincePlay++;
       updateCue();
       if (P.state === 'buffering' || P.state === 'loading') setState('playing');
       seekArrived();
@@ -484,7 +493,7 @@ const events = {
     }
     if (!P.timeMode && ms > 0) {
       P.timeMode = off > 0 && t > off * 0.5 ? 'abs' : 'rel';
-      log('player', 'time mode ' + P.timeMode + ' (first t=' + t + ' offset=' + off + ')');
+      log('player', 'time mode ' + P.timeMode + ' (first t=' + t + ' offset=' + off + ', ' + (new Date().getTime() - P.playCallAt) + ' ms after Play)');
     }
     P.posSec = P.timeMode === 'abs' ? t : off + t;
     P.timesSincePlay++;
@@ -712,7 +721,7 @@ function pickQuality(mbps: number): void {
 function restartAt(t: number): void {
   xfShow(t); // no seek pending: the first time update of the new Play() ends the frame
   deferNative(function () {
-    app.platform.player.stop();
+    stopForNew();
     stopOldStream();
     P.posSec = t;
     start(t);
@@ -850,6 +859,7 @@ function playNow(url: string, startSec: number, container: string): void {
   const t0 = new Date().getTime();
   P.playCallAt = t0;
   P.timesSincePlay = 0;
+  P.awaitPlay = false;
   app.platform.player.play(url, startSec, { container: container, aspect: videoAspect() });
   log('play', 'Play() returned in ' + (new Date().getTime() - t0) + ' ms');
   armStartWatch();
@@ -869,6 +879,7 @@ function start(startSec: number): void {
   if (P.rawUrl) {
     P.stream = null;
     P.url = P.rawUrl;
+    P.awaitPlay = false;
     player.play(P.rawUrl, startSec);
     return;
   }
@@ -1077,6 +1088,7 @@ function nextSegment(): void {
   P.posSec = L.starts[P.segIdx];
   setState('buffering');
   log('segment', P.segIdx + '/' + L.urls.length);
+  P.awaitPlay = false;
   app.platform.player.play(L.urls[P.segIdx], 0, { container: 'ts', aspect: videoAspect() });
 }
 
@@ -1883,7 +1895,17 @@ function xfShow(target: number): void {
     clearInterval(XF.spin);
     XF.spin = setInterval(xfSpinTick, XF_SPIN_MS);
   }
-  XF.guard = setTimeout(xfHide, XF_MAX_MS); // never stuck over the video
+  XF.guard = setTimeout(xfStuck, XF_MAX_MS); // never stuck over the video
+}
+
+function xfStuck(): void {
+  log('seek', 'WARN seek transition still up after ' + XF_MAX_MS / 1000 + ' s (state ' + P.state + ', pos ' + Math.round(P.posSec) + ', target ' +
+    (P.seekPending ? Math.round(P.seekPendingTarget) : '-') + ', time mode ' + P.timeMode + ', ' + P.timesSincePlay + ' time updates since Play) -> hidden');
+  // the video runs (time updates since its Play()): the seek is over wherever it landed; else (still
+  // starting) the pill stays until it arrives
+  if (P.state === 'playing' && P.timesSincePlay >= 2) P.seekPending = false;
+  xfHide();
+  renderBusy();
 }
 
 /** a big picture: OSD (hideOsd refuses while a seek is pending), preview thumbnail and cue off */
@@ -2003,6 +2025,13 @@ function xfRelease(): void {
   XF.frameFails = 0;
 }
 
+/** Stop() before a new stream: until its Play() every time update is a stray one of the old stream */
+function stopForNew(): void {
+  P.awaitPlay = true;
+  P.strayTimes = 0;
+  app.platform.player.stop();
+}
+
 /** run a native player call in a task of its own, after Maple painted what was set up before */
 function deferNative(fn: () => void): void {
   const gen = P.gen;
@@ -2027,9 +2056,19 @@ function seekStarted(target: number, how: string): void {
 function seekArrived(): void {
   // a restart without a seek (track change): the first time update after the new Play()
   if (!P.seekPending && XF.on && P.playCallAt > XF.shownAt) xfEnd();
-  if (!P.seekPending || Math.abs(P.posSec - P.seekPendingTarget) > 20) return;
+  if (!P.seekPending) return;
+  const off = P.posSec - P.seekPendingTarget;
+  if (Math.abs(off) > 20) {
+    // a NEW stream (restart / re-seek: its Play() came after OK) plays where the server started it:
+    // its second time update is the arrival, wherever it is (TV 2026-12-02: the transition stayed up
+    // over a playing video while the position never came within 20 s of the target)
+    if (!(P.playCallAt > P.seekOkT0 && P.timesSincePlay >= 2)) return;
+    log('seek', 'WARN arrived ' + Math.round(off) + ' s off the target ' + Math.round(P.seekPendingTarget) + ' (pos ' + Math.round(P.posSec) +
+      ', time mode ' + P.timeMode + ', offset ' + (P.stream ? P.stream.offsetSec : 0) + ', ' + P.seekHow + ')');
+  }
   P.seekPending = false;
-  log('perf', 'seek: OK -> first frame at the new position ' + (new Date().getTime() - P.seekOkT0) + ' ms (' + P.seekHow + ')');
+  log('perf', 'seek: OK -> first frame at the new position ' + (new Date().getTime() - P.seekOkT0) + ' ms (' + P.seekHow + ', pos ' + Math.round(P.posSec) +
+    ', target ' + Math.round(P.seekPendingTarget) + ')');
   thHide();
   const big = XF.big && !P.osdVisible; // the OSD stays hidden (it comes back with the next key)
   xfEnd();
@@ -2060,7 +2099,7 @@ function commitSeek(): void {
     clearTimeout(P.segTimer);
     seekStarted(target, 'segment');
     deferNative(function () {
-      app.platform.player.stop();
+      stopForNew();
       playAt(target);
     });
     return;
@@ -2113,7 +2152,7 @@ function restartAtTarget(target: number, why: string): void {
   log('seek', why + ' to ' + Math.round(target) + (same ? ' (same session)' : ''));
   seekStarted(target, why);
   deferNative(function () {
-    app.platform.player.stop();
+    stopForNew();
     if (same) {
       reseek(target);
       return;

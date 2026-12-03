@@ -486,6 +486,33 @@ check(__calls.join(',').indexOf('Stop') >= 0 && /SmfStartSec=33[89]/.test(__call
 var __hs = __http.join('\n');
 check(__hs.indexOf('/PlaybackInfo') < 0 && __hs.indexOf('Sessions/Playing/Stopped') < 0 && __hs.indexOf('Sessions/Playing ') < 0 && /PlaySessionId=ps1[^|]*SmfStartSec=33[89]/.test(__calls.join(',')),
   'seek with start-sec: same session (no PlaybackInfo, no stopped / started report, PlaySessionId kept): ' + __hs.replace(/[^\n]*tv\/event[^\n]*\n?/g, '').substring(0, 400));
+// a seek whose new stream starts > 20 s from the target (TV 2026-12-02: the loading picture stayed over a
+// playing video, audio + subtitles running): the new stream's 2nd time update ends the transition anyway
+SamsungMapleFin.config.restartSafeMs = 0;
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); __drainTo(0);
+__routeFirst(/SmfStartSec=50\d\d.*SmfInfo=1/, '#EXTM3U\n#EXT-X-SMF-START:4990\nseg/main/831.ts?ApiKey=tok123&q=K9\n');
+__calls = []; __http = [];
+SamsungMapleFin.key({ keyCode: 12 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(5000);
+var __far = __http.join('\n');
+check(/SmfStartSec=50\d\d/.test(__calls.join(',')) && __vis('p-spin') === 'visible', 'far seek: re-seek played (key 7 -> 70 %), transition up: ' + __calls.join(',').substring(0, 160));
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); __drainTo(0);
+check(__vis('p-spin') === 'visible', 'far seek: one time update 40 s off the target is not the arrival yet');
+JCPlayer.OnCurrentPlayTime(2000); __drainTo(0);
+__far = __http.join('\n');
+check(__vis('p-spin') === 'hidden' && __vis('p-busy') === 'hidden' && __far.indexOf('WARN%20arrived%20-') >= 0 && __far.indexOf('seek%3A%20OK%20-%3E%20first%20frame') >= 0,
+  'far seek: the new stream\'s 2nd time update ends the transition (spinner + pill off, WARN logged): ' + __vis('p-spin') + ' ' + __vis('p-busy'));
+// a late time update of the STOPPED stream (before the new Play()) must not set the new stream's time mode
+__routeFirst(/SmfStartSec=1440.*SmfInfo=1/, '__HANG__');
+__calls = []; __http = [];
+SamsungMapleFin.key({ keyCode: 98 }); __drainTo(0); SamsungMapleFin.key({ keyCode: 29443 }); __drainTo(5000);
+check(called('Stop') === 'Stop' && called('Play ') === '', 'stray: old stream stopped, the new one not played yet (playlist pending): ' + __calls.join(','));
+JCPlayer.OnCurrentPlayTime(4995000); __drainTo(0);
+check(__http.join('\n').indexOf('stray%20time%20update%20t%3D4995') >= 0 && desc().indexOf('4995') < 0 && desc().indexOf('1:23:15') < 0,
+  'stray: a time update between Stop() and the new Play() is ignored: ' + desc());
+__routes.shift(); __routes.shift();
+key(88); __drain();
+check(top() === 'details', 'back to details after the stray check');
+key(29443); __drain();
 // a native jump that is not broken but comes too early after Play(): logged as "unsafe" -> restart
 SamsungMapleFin.config.jumpSafeMs = 5000; SamsungMapleFin.config.restartSafeMs = 0;
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); JCPlayer.OnCurrentPlayTime(2000); JCPlayer.OnCurrentPlayTime(3000);
@@ -861,4 +888,23 @@ budget('details LEFT (button)', cost(LEFT), 0, 0);
 budget('details DOWN (second row)', cost(DOWN), 0, 0);
 budget('details UP (buttons)', cost(UP), 0, 0);
 
+// logs to the server plugin (feature 'tv-logs'): collected from the start, POSTed as text/plain in batches
+__routeFirst(/POST .*\/SamsungMapleFin\/Logs\?/, '{"Stored":1}');
+SamsungMapleFin.streamEnv.pluginLogs = true;
+__bodies = []; __http = [];
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m1' });
+__drain();
+var __lp = '';
+for (var __b = 0; __b < __bodies.length; __b++) if (__bodies[__b].indexOf('POST http://jellyfin.test:8096/SamsungMapleFin/Logs?') === 0) __lp += __bodies[__b] + '\n';
+check(/Logs\?deviceId=[^&]+&device=[^&]+&appVersion=\d+\.\d+\.\d+&boot=\d{8}-\d{6}-[0-9a-z]+ /.test(__lp) && (__lp.indexOf(' start: SamsungMapleFin ') > 0 || __lp.indexOf(' older lines dropped on the TV)') > 0) && __lp.indexOf('details') > 0,
+  'logs: batches POSTed to the plugin (device, app version, app start id), from the first line on: ' + __lp.substring(0, 300));
+var __nPosts = countHttp(/POST .*\/SamsungMapleFin\/Logs\?/);
+check(__nPosts >= 1 && __nPosts <= 8, 'logs: batched (' + __nPosts + ' POSTs)');
+// an old plugin (404): stop sending, nothing kept
+__routes.shift();
+__http = [];
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m2' }); __drain();
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:m1' }); __drain();
+check(countHttp(/POST .*\/SamsungMapleFin\/Logs\?/) === 1, 'logs: a 404 stops the upload (one POST, then none)');
+SamsungMapleFin.streamEnv.pluginLogs = false;
 if (__fail) print('FAILED ' + __fail); else print('OK');

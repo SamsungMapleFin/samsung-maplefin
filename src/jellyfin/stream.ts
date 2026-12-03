@@ -116,6 +116,8 @@ export const streamEnv = {
   pluginTrickplay: false,
   /** plugin feature 'frame-jpg': /SamsungMapleFin/Frame/{id}.jpg?t=&w=&h= = the video frame at t, at w x h */
   pluginFrame: false,
+  /** plugin feature 'tv-logs': POST /SamsungMapleFin/Logs takes the app's log lines */
+  pluginLogs: false,
   nativeHls: true,
 };
 
@@ -135,12 +137,14 @@ export function detectPlugin(): Promise<boolean> {
       streamEnv.pluginStart = !!f && f.join(',').indexOf('start-sec') >= 0;
       streamEnv.pluginTrickplay = !!f && f.join(',').indexOf('trickplay-thumb') >= 0;
       streamEnv.pluginFrame = !!f && f.join(',').indexOf('frame-jpg') >= 0;
+      streamEnv.pluginLogs = !!f && f.join(',').indexOf('tv-logs') >= 0;
       log('stream', 'server plugin (' + streamEnv.pluginBase + ') ' + (info ? (info as { Version?: string }).Version : '?') + ' found -> ' + activeMode() +
-        ' | features ' + (f ? f.join(',') : 'none') + ' | trimmed resume ' + streamEnv.pluginStart + ' | trickplay ' + streamEnv.pluginTrickplay + ' | frame ' + streamEnv.pluginFrame);
+        ' | features ' + (f ? f.join(',') : 'none') + ' | trimmed resume ' + streamEnv.pluginStart + ' | trickplay ' + streamEnv.pluginTrickplay + ' | frame ' + streamEnv.pluginFrame + ' | logs to server ' + streamEnv.pluginLogs);
       return true;
     },
     (e: unknown) => {
       streamEnv.plugin = false;
+      streamEnv.pluginLogs = false;
       log('stream', 'no server plugin (' + ((e as Error).message || e) + ') -> ' + activeMode());
       return false;
     },

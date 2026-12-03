@@ -4,6 +4,7 @@
 
 const recent: string[] = [];
 const sinks: ((type: string, msg: string) => void)[] = [];
+const lineSinks: ((line: string) => void)[] = [];
 
 const H = {
   state: (() => ({ state: 'ui' })) as () => { [k: string]: string | number },
@@ -16,6 +17,11 @@ export interface DebugCommand {
   code?: string;
   url?: string;
   text?: string;
+}
+
+/** every formatted line ("HH:MM:SS type: msg", not shortened): the server log upload */
+export function setLineSink(fn: (line: string) => void): void {
+  lineSinks.push(fn);
 }
 
 /** extra log output (emulator panel, debug build: the bridge) */
@@ -32,6 +38,13 @@ export function log(type: string, msg: unknown): void {
   const line = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + ' ' + type + ': ' + String(msg);
   recent.push(line.length > 300 ? line.substring(0, 300) + '\u2026' : line);
   if (recent.length > 50) recent.shift();
+  for (let i = 0; i < lineSinks.length; i++) {
+    try {
+      lineSinks[i](line);
+    } catch (e) {
+      /* ignore */
+    }
+  }
   for (let i = 0; i < sinks.length; i++) {
     try {
       sinks[i](type, String(msg));

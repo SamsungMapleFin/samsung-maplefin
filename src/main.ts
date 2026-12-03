@@ -5,6 +5,7 @@ import { IMG, config } from './config';
 import { loadLang, pickLang, uiLang } from './i18n';
 import { crumb, log, setCommandHandler, setStateProvider } from './debug';
 import { startRemote } from './debug-remote';
+import { logShipNow, startLogShip } from './logship';
 import { asset, buildOnce, imgStats } from './ui/dom';
 import type { Key, Platform } from './platform/types';
 import { getStore, isLoggedIn, loadSettings, saveSettings, setStore, settings } from './settings';
@@ -42,6 +43,7 @@ const KEYS: Key[] = [
  */
 export function shutdown(): string {
   crumb('shutdown');
+  logShipNow();
   try {
     app.platform.player.stop();
   } catch (e) {
@@ -381,6 +383,7 @@ export function boot(platform: Platform): void {
   }
   api.deviceName = platform.deviceName();
   streamEnv.nativeHls = platform.nativeHls;
+  startLogShip(); // collects from here on; sent once the server plugin says 'tv-logs'
   setStateProvider(debugState);
   setCommandHandler(debugCommand);
   startRemote(); // debug build only (release: empty stub)
