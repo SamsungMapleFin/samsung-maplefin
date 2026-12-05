@@ -325,6 +325,13 @@ export const api = {
       '/Shows/NextUp' + qs({ userId: settings.userId, limit: limit, fields: ITEM_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb', disableFirstEpisode: true }),
     );
   },
+  /** the episode to watch next in one series (in progress, else the first unwatched) */
+  nextUpOf(seriesId: string): Promise<Item | null> {
+    return call<ItemsResult>(
+      'GET',
+      '/Shows/NextUp' + qs({ userId: settings.userId, seriesId: seriesId, limit: 1, fields: 'Overview', enableImageTypes: 'Primary', disableFirstEpisode: false }),
+    ).then((r) => (r && r.Items && r.Items[0]) || null);
+  },
   favorites(limit: number): Promise<ItemsResult> {
     return call(
       'GET',
@@ -389,13 +396,17 @@ export const api = {
     return call('GET', '/Persons' + qs({ userId: settings.userId, searchTerm: term, limit: limit, enableImageTypes: 'Primary' }));
   },
   /** the episode after episodeId in the series (across seasons), null at the end */
-  nextEpisode(seriesId: string, episodeId: string): Promise<Item | null> {
+  /** the episodes before / after one in the whole series (all seasons, the server's order), one
+   *  light request (adjacentTo: previous, the episode, next) */
+  adjacentEpisodes(seriesId: string, episodeId: string): Promise<{ prev: Item | null; next: Item | null }> {
     return call<ItemsResult>(
       'GET',
-      '/Shows/' + seriesId + '/Episodes' + qs({ userId: settings.userId, startItemId: episodeId, limit: 2, fields: 'Overview' }),
+      '/Shows/' + seriesId + '/Episodes' + qs({ userId: settings.userId, adjacentTo: episodeId, imageTypeLimit: 1, enableImageTypes: 'Primary', fields: 'Overview' }),
     ).then((r) => {
       const items = (r && r.Items) || [];
-      return items.length > 1 && items[0].Id === episodeId ? items[1] : null;
+      let at = -1;
+      for (let i = 0; i < items.length; i++) if (items[i].Id === episodeId) at = i;
+      return { prev: at > 0 ? items[at - 1] : null, next: at >= 0 && at + 1 < items.length ? items[at + 1] : null };
     });
   },
   item(id: string): Promise<Item> {

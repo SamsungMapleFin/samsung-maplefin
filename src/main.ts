@@ -15,15 +15,14 @@ import { homeScreen } from './ui/home';
 import { libraryScreen } from './ui/library';
 import { loginScreen } from './ui/login';
 import { detectPlugin, streamEnv } from './jellyfin/stream';
-import { infoKey, infoOpen, toggleInfo } from './ui/info';
+import { toggleInfo } from './ui/info';
 import { searchScreen } from './ui/search';
 import { serverScreen } from './ui/server';
 import { pluginHint } from './ui/hint';
 import { oskKey, oskOpen } from './ui/osk';
 import { playInfoKey, playInfoOpen, preparePlayInfo } from './ui/playinfo';
-import { pickerKey, pickerOpen } from './ui/picker';
+import { spIsOpen, spKey, spPrepare } from './ui/sidepanel';
 import { benchResults, runBench } from './bench';
-import { tracksKey, tracksOpen } from './ui/trackmenu';
 import { loadUserPrefs } from './jellyfin/tracks';
 import { modeLabel, playerHooks, playerScreen, playerState, playItem, wirePlayer } from './ui/player';
 
@@ -151,10 +150,9 @@ function dispatchKey(k: Key): boolean {
       return true;
     }
     if (oskOpen()) return oskKey(k);
-    if (pickerOpen()) return pickerKey(k);
+    // side panel: settings, pickers, the audio / subtitle menu
+    if (spIsOpen()) return spKey(k);
     if (playInfoOpen()) return playInfoKey(k);
-    if (tracksOpen()) return tracksKey(k);
-    if (infoOpen()) return infoKey(k);
     const s = current();
     if (s && s.key(k)) return true;
     if (k === 'blue' && (!s || s.name !== 'player')) {
@@ -402,6 +400,7 @@ export function boot(platform: Platform): void {
   loadStoredFlags();
   buildChrome();
   preparePlayInfo();
+  spPrepare(); // the side panel built hidden at boot (its first build repaints the whole screen)
   register(loginScreen);
   register(homeScreen);
   register(libraryScreen);

@@ -117,11 +117,11 @@ export const TESTS = [
       await t.waitFor('playing', playing, 30000);
       await pause(2500);
       await t.key('ENTER'); // OSD up (pause)
-      await t.key('UP', 'RIGHT', 'RIGHT'); // OSD buttons: Audio / Subtitles, Scenes, Quality
+      await t.key('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT'); // OSD icons: play/pause -> ff, audio, subtitles, scenes, quality
       await settled(t);
       await t.shot('player-osd');
       await t.key('ENTER');
-      await t.waitFor('quality picker', 'var e = document.getElementById("pick"); return !!e && e.style.visibility === "visible";');
+      await t.waitFor('quality picker', 'var e = document.getElementById("sp"); return !!e && e.style.visibility === "visible";');
       await settled(t);
       await t.shot('player-quality');
       await t.key('RETURN', 'STOP');
@@ -135,13 +135,29 @@ export const TESTS = [
       await t.waitFor('home', 'var h = document.getElementById("h-rows"); return !!h && h.innerHTML.indexOf("Continue Watching") >= 0;');
       await pause(1500);
       await t.key('UP', 'RIGHT', 'RIGHT', 'ENTER');
-      await t.waitFor('settings panel', 'var e = document.getElementById("info"); return !!e && e.style.visibility === "visible";');
+      await t.waitFor('settings panel', 'var e = document.getElementById("sp"); return !!e && e.style.visibility === "visible";');
       await settled(t);
       await t.shot('settings');
       await t.key('DOWN', 'ENTER'); // Media playback
       await settled(t);
       await t.shot('settings-playback');
       await t.key('RETURN', 'RETURN');
+    },
+  },
+  {
+    name: 'player-next-episode',
+    async run(t) {
+      // an episode: the OSD's previous / next episode buttons; the next one focused shows its card
+      await t.eval(play('e1_3', 120));
+      await t.waitFor('playing', playing, 30000);
+      await pause(2500);
+      await t.key('ENTER'); // OSD up (pause)
+      await t.key('UP', 'RIGHT', 'RIGHT'); // play/pause -> fast-forward -> next episode
+      await t.waitFor('next episode card', 'var e = document.getElementById("p-card"); return !!e && e.style.visibility === "visible";', 10000);
+      await settled(t);
+      await t.shot('player-next-episode');
+      await t.key('STOP');
+      await pause(1500);
     },
   },
   {

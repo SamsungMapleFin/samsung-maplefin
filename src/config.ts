@@ -22,7 +22,7 @@ export const DEBUG_BUILD = __DEBUG__;
 
 export const config = {
   clientName: 'SamsungMapleFin',
-  version: '0.5.38',
+  version: '0.5.39',
   /**
    * How plugin HLS starts mid-file and seeks (experiment switch, remote command "flags seekMode=..."):
    *  - 'trim'  : a trimmed playlist (SmfStartSec) that starts at the target, Play()

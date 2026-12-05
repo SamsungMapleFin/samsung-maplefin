@@ -114,11 +114,13 @@
 .imein { position: absolute; z-index: 50; visibility: hidden; background-color: #22222a; color: #f2f2f5; border: 0px; font-family: Arial; font-size: 18px; padding: 0px 12px; }
 
 /* small header / OSD buttons 120x32 (arrow-reachable actions) */
+.spr44f { background-image: url(img/sp-row44.png); background-repeat: no-repeat; }
+.spr58f { background-image: url(img/sp-row58.png); background-repeat: no-repeat; }
+.spr79f { background-image: url(img/sp-row79.png); background-repeat: no-repeat; }
+.ovl { font-size: 11px; line-height: 14px; font-weight: bold; letter-spacing: 1px; color: #8c8c96; white-space: nowrap; overflow: hidden; }
 .hb { text-overflow: ellipsis; background-image: url(img/hbtn.png); background-repeat: no-repeat; color: #d0d0da; font-size: 14px; line-height: 32px; text-align: center; white-space: nowrap; }
 .hbf { text-overflow: ellipsis; background-image: url(img/hbtn-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 14px; line-height: 32px; text-align: center; font-weight: bold; white-space: nowrap; }
 /* the same over the video plane (transparent page): solid pre-rendered backing */
-.ob { text-overflow: ellipsis; background-image: url(img/obtn.png); background-repeat: no-repeat; color: #f2f2f5; font-size: 14px; line-height: 32px; text-align: center; white-space: nowrap; }
-.obf { text-overflow: ellipsis; background-image: url(img/obtn-f.png); background-repeat: no-repeat; color: #0b0b10; font-size: 14px; line-height: 32px; text-align: center; font-weight: bold; white-space: nowrap; }
 /* volume OSD (only when the TV hands VOL keys to the app) */
 .volosd { position: absolute; left: 630px; top: 30px; width: 300px; height: 44px; background-color: #16161e; border: 1px solid #2a2a36; z-index: 60; visibility: hidden; }
 .volbar { position: absolute; background-color: #3a3a48; }

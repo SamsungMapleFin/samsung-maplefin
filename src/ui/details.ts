@@ -5,17 +5,18 @@ import { IMG } from '../config';
 //  - Movie / Episode / Video : pill buttons (resume / from the beginning / all episodes), then audio /
 //    subtitles / watched / favourite; DOWN again = the "more" page: rows of scenes (chapters), cast &
 //    crew, more like this, trailers + special features (hero clipped, strip like Home's)
-//  - Series                  : watched (season) / favourite (series) buttons, season tabs + episode
-//    list (thumb, progress, watched) in pages of 3
+//  - Series                  : play / resume the next episode, watched (season) / favourite (series)
+//    buttons, season tabs + a row of episode cards (thumb, progress, watched, name + runtime under it),
+//    the focused episode's overview under the row (the Jellyfin Android TV look)
 // Focus: buttons / tabs swap their class (two small boxes), episode rows / cards get the focus ring.
 import { backdropItemChanging, backdropOnPlane, fail, go, hideToast, perfMark, toast, screenRoot, setHeaderTitle, wantBackdrop, type Screen, uiGen } from '../app';
-import { type Item, type UserData, api, backdropUrl, imageUrl, posterUrl } from '../jellyfin/api';
+import { type Item, type UserData, api, backdropUrl, posterUrl } from '../jellyfin/api';
 import { FRESH_MS, cacheAge, cachedApi, itemKey, peekItem } from '../jellyfin/prefetch';
 import { log } from '../debug';
 import { type TrackSel, chooseTracks, find, saveChoice, shortLabel, streamsOf } from '../jellyfin/tracks';
 import type { Key } from '../platform/types';
 import { fmtRuntime, fmtTime, ticksToSec } from '../util';
-import { type CardSize, SMALL, THUMB, episodeCode } from './cards';
+import { type CardSize, SMALL, THUMB, cardHtml, episodeCode } from './cards';
 import { asset, bar, buildOnce, byId, disp, div, esc, flatRegion, line, move, photo, setClass, setFlat, setHtml, setImg, setPage } from './dom';
 import { counterHide, counterShow, ringBox, ringHide, ringShow } from './focusring';
 import { textWidth } from './fontmetrics';
@@ -27,7 +28,7 @@ import { playItem } from './player';
 import { openTracks } from './trackmenu';
 
 interface Btn {
-  id: 'resume' | 'play' | 'restart' | 'series' | 'audio' | 'sub' | 'played' | 'fav' | 'splayed' | 'sfav';
+  id: 'resume' | 'play' | 'restart' | 'series' | 'audio' | 'sub' | 'played' | 'fav' | 'splayed' | 'sfav' | 'next';
   label: string;
   icon: string;
 }
@@ -45,15 +46,16 @@ interface MoreRow {
 
 const BTN_Y = 344;
 const TRK_Y = 398;
-const TAB_Y = 290;
-const LIST_Y = 334;
-const EP_W = 896;
-const EP_H = 64;
-const EP_STEP = 68;
-const EP_IMG = { w: 112, h: 63 };
+// series: hero (title 56 + meta + 2 overview lines) 64..200, buttons, season tabs, a row of episode
+// cards with two caption lines, the focused episode's overview
+const SBTN_Y = 208;
+const TAB_Y = 266;
+const LIST_Y = 316;
+const EP = THUMB; // 208x117 cards, 232 apart: 4 in view
+const EP_COLS = 4;
+const EP_OV_Y = LIST_Y + EP.h + 52;
 const BTN_STEP = 226;
 const TAB_STEP = 158;
-const SBTN_Y = 240;
 /** the "more" page strip (same geometry as Home's) */
 const MORE_Y = 256;
 const MORE_CARDS_Y = 32;
@@ -89,7 +91,9 @@ const D = {
   autoTimer: 0 as unknown as ReturnType<typeof setTimeout>,
   autoWanted: false,
   seasons: new Grid<Item>({ cols: 5, rows: 1, cellW: TAB_STEP, cellH: 36 }),
-  episodes: new Grid<Item>({ cols: 1, rows: 3, cellW: EP_W, cellH: EP_STEP }),
+  episodes: new Grid<Item>({ cols: EP_COLS, rows: 1, cellW: EP.stepX, cellH: EP.h }),
+  /** series: the episode to watch next (the first button) */
+  nextUp: null as Item | null,
 };
 
 function ensureRoot(): void {
@@ -108,7 +112,8 @@ function ensureRoot(): void {
     '<div id="d-sbtns" style="left:0px;top:' + SBTN_Y + 'px;width:960px;height:44px"></div>' +
     // series
     '<div id="d-tabs" style="left:0px;top:' + TAB_Y + 'px;width:960px;height:40px"></div>' +
-    flatRegion('d-list', 0, LIST_Y, 960, 540 - LIST_Y));
+    flatRegion('d-list', 0, LIST_Y, 960, EP.h + 46) +
+    '<div id="d-epov" class="t s13 c0" style="left:32px;top:' + EP_OV_Y + 'px;width:896px;height:18px"></div>');
   D.root = r;
 }
 
@@ -182,22 +187,19 @@ function refreshTab(i: number): void {
   setClass(byId('dtab' + i), tabClass(i));
 }
 
-function episodeRow(e: Item, y: number): string {
+/** an episode card at x: the picture (progress / watched badges), its number + name and runtime /
+ *  resume point under it */
+function episodeCard(e: Item, x: number): string {
   const ud = e.UserData || {};
-  const tu = e.ImageTags && e.ImageTags.Primary ? imageUrl(e.Id, 'Primary', EP_IMG.w, EP_IMG.h, e.ImageTags.Primary) : '';
-  // flat (siblings only, dom.ts flatHtml): image box, corner mask, progress bar
-  let img = (tu ? photo(tu, 32, y, EP_IMG.w, EP_IMG.h, 'ph') : div('ph', 32, y, EP_IMG.w, EP_IMG.h, '')) + asset('m-e', 32, y, EP_IMG.w, EP_IMG.h);
-  if (!ud.Played && ud.PlayedPercentage && ud.PlayedPercentage > 0) img += bar(32 + 6, y + EP_IMG.h - 9, EP_IMG.w - 12, 4, ud.PlayedPercentage / 100);
   const meta: string[] = [];
   const rt = fmtRuntime(e.RunTimeTicks);
   if (rt) meta.push(rt);
   if (ud.Played) meta.push(t('watched'));
   else if (ud.PlaybackPositionTicks) meta.push(t('resumeAt', fmtTime(ticksToSec(ud.PlaybackPositionTicks))));
   return (
-    img +
-    line('s17 b c1', 160, y + 10, 680, 22, (e.IndexNumber !== undefined ? e.IndexNumber + '. ' : '') + e.Name) +
-    line('s13 c2', 160, y + 36, 680, 18, meta.join('   •   ')) +
-    (ud.Played ? asset('i-check-l', 32 + EP_W - 44, y + 22, 20, 20) : '')
+    cardHtml(e, x, 0, EP, 0) +
+    line('s14 b c1', x, EP.h + 8, EP.w, 18, (e.IndexNumber !== undefined ? e.IndexNumber + '. ' : '') + e.Name) +
+    line('s12 c2', x, EP.h + 28, EP.w, 16, meta.join('  \u2022  '))
   );
 }
 
@@ -205,16 +207,22 @@ function renderList(): void {
   const g = D.episodes;
   D.epFirst = g.first;
   if (!g.total) {
-    setFlat(byId('d-list'), div('s15 c2', 32, 12, 600, 20, D.epsLoading ? '\u2026' : D.shownSeason ? esc(t('nothingHere')) : ''), 960, 540 - LIST_Y);
+    setFlat(byId('d-list'), div('s15 c2', 32, 12, 600, 20, D.epsLoading ? '\u2026' : D.shownSeason ? esc(t('nothingHere')) : ''), 960, EP.h + 46);
+    setHtml(byId('d-epov'), '');
     return;
   }
   const t0 = new Date().getTime();
   const r = g.range();
   let h = '';
-  for (let i = r[0]; i < r[1]; i++) h += episodeRow(g.items[i]!, 2 + (i - r[0]) * EP_STEP);
-  if (g.total > 3) h += line('r s12 c3', 760, 2 + 3 * EP_STEP - 4, 168, 16, Math.floor(g.first / 3) + 1 + ' / ' + Math.ceil(g.total / 3));
-  setFlat(byId('d-list'), h, 960, 540 - LIST_Y);
+  for (let i = r[0]; i < r[1]; i++) h += episodeCard(g.items[i]!, 32 + (i - r[0]) * EP.stepX);
+  setFlat(byId('d-list'), h, 960, EP.h + 46);
   perfMark('details episode page', t0);
+}
+
+/** the focused episode's overview under the row (or the season's first one before a focus) */
+function renderEpisodeOverview(): void {
+  const e = D.episodes.current();
+  setHtml(byId('d-epov'), e && e.Overview ? esc(episodeCode(e) + ' ' + e.Overview.replace(/<[^>]*>/g, '')) : '');
 }
 
 // ---------------- focus ----------------
@@ -227,7 +235,8 @@ function updateFocus(): void {
   counterHide();
   if (D.area === 'episodes' && D.episodes.total) {
     const g = D.episodes;
-    ringBox(32, LIST_Y + 2 + (g.index - g.range()[0]) * EP_STEP, EP_W, EP_H);
+    ringBox(32 + (g.index - g.range()[0]) * EP.stepX, LIST_Y, EP.w, EP.h);
+    if (g.total > EP_COLS) counterShow(32 + 4 * EP.stepX - 120, TAB_Y + 10, g.index + 1 + ' / ' + g.total);
   } else if (D.area === 'more' && D.more[D.moreCur]) {
     const r = D.more[D.moreCur];
     const g = r.grid;
@@ -311,6 +320,11 @@ function buildSeriesButtons(): void {
   if (!it) return;
   const s = D.seasons.items[D.seasons.index];
   const btns: Btn[] = [];
+  const nu = D.nextUp;
+  if (nu) {
+    const pos = nu.UserData && nu.UserData.PlaybackPositionTicks;
+    btns.push({ id: 'next', label: (pos ? t('resume') : t('play')) + '  ' + episodeCode(nu).replace(/\s+$/, ''), icon: 'play' });
+  }
   const cur = seasonShown();
   if (cur) btns.push(playedBtn('splayed', cur.UserData));
   else if (s) btns.push(playedBtn('splayed', s.UserData));
@@ -411,6 +425,17 @@ function loadSeasons(it: Item): void {
   }, fail('seasons'));
 }
 
+/** the series' next episode: the first button (play / resume S2:E3) */
+function loadNextUp(it: Item): void {
+  const gen = D.gen;
+  api.nextUpOf(it.Id).then((e) => {
+    if (gen !== D.gen) return;
+    D.nextUp = e;
+    if (!D.active) return;
+    buildSeriesButtons();
+  }, () => {});
+}
+
 function showSeason(): void {
   const s = D.seasons.current();
   const it = D.item;
@@ -441,6 +466,7 @@ function showSeason(): void {
     D.epsLoading = false;
     if (!D.active) return;
     renderList();
+    renderEpisodeOverview();
     updateFocus();
   }, fail('episodes'));
 }
@@ -453,7 +479,7 @@ function showItem(it: Item): void {
     byId('d-hero'),
     heroHtml(it, {
       w: 640,
-      titleH: it.Type === 'Episode' ? 56 : series ? 84 : 104,
+      titleH: it.Type === 'Episode' || series ? 56 : 104,
       overviewLines: series ? 2 : it.Type === 'Episode' ? 3 : 4,
       withGenres: true,
       withEpisodeName: false,
@@ -472,6 +498,7 @@ function showItem(it: Item): void {
   disp(byId('d-sbtns'), series);
   disp(byId('d-tabs'), series);
   disp(byId('d-list'), series);
+  disp(byId('d-epov'), series);
 }
 
 function load(id: string): void {
@@ -492,6 +519,7 @@ function load(id: string): void {
   disp(byId('d-prog'), false);
   disp(byId('d-tabs'), false);
   disp(byId('d-list'), false);
+  disp(byId('d-epov'), false);
   disp(byId('d-sbtns'), false);
   disp(byId('d-hint'), false);
   showMorePage(false);
@@ -513,13 +541,16 @@ function load(id: string): void {
     // the backdrop is set once per item (ImageViewer, after the quiet time)
     wantBackdrop(backdropUrl(it, 960, 540), 0);
     if (it.Type === 'Series') {
-      D.area = 'seasons';
+      D.area = 'sbtns';
+      D.sbtns.index = 0;
       D.shownSeason = '';
+      D.nextUp = null;
       D.seasons.setItems([]);
       D.episodes.setItems([]);
       renderTabs();
       renderList();
       loadSeasons(it);
+      loadNextUp(it);
     } else {
       D.loading = false;
       buildButtons(it);
@@ -765,6 +796,10 @@ function moveH(dx: number): void {
     }
     clearTimeout(D.seasonTimer);
     D.seasonTimer = setTimeout(showSeason, 600);
+  } else if (a === 'episodes') {
+    if (g.first !== first) renderList();
+    renderEpisodeOverview();
+    updateFocus();
   }
 }
 
@@ -792,8 +827,11 @@ export const detailsScreen: Screen = {
           g.setItems(res.Items);
           g.focusIndex(Math.min(idx, res.Items.length - 1));
           renderList();
+          renderEpisodeOverview();
           updateFocus();
         }, () => {});
+        // the next episode moved on (the button: resume / play S2:E3)
+        loadNextUp(it);
         return;
       }
       // movie / episode: new resume position
@@ -835,12 +873,7 @@ export const detailsScreen: Screen = {
     }
     if (k === 'up' || k === 'down') {
       if (a === 'episodes') {
-        const g = D.episodes;
-        const before = g.first;
-        if (g.move(0, k === 'up' ? -1 : 1)) {
-          if (g.first !== before) renderList();
-          updateFocus();
-        } else if (k === 'up') setArea('seasons');
+        if (k === 'up') setArea('seasons');
       } else if (a === 'seasons' && k === 'down' && D.episodes.total) setArea('episodes');
       else if (a === 'seasons' && k === 'up' && D.sbtns.total) setArea('sbtns');
       else if (a === 'sbtns' && k === 'down') setArea('seasons');
@@ -855,8 +888,9 @@ export const detailsScreen: Screen = {
     if (k === 'ff' || k === 'rw') {
       if (a === 'episodes') {
         const g = D.episodes;
-        g.focusIndex(Math.max(0, Math.min(g.total - 1, g.index + (k === 'ff' ? 3 : -3))));
+        g.focusIndex(Math.max(0, Math.min(g.total - 1, g.index + (k === 'ff' ? EP_COLS : -EP_COLS))));
         if (g.first !== D.epFirst) renderList();
+        renderEpisodeOverview();
         updateFocus();
       }
       return true;
@@ -870,6 +904,11 @@ export const detailsScreen: Screen = {
       } else if (a === 'tracks' || a === 'sbtns') {
         const tb = (a === 'tracks' ? D.tracks : D.sbtns).current();
         if (!tb) return true;
+        if (tb.id === 'next') {
+          const nu = D.nextUp;
+          if (nu) playItem(nu.Id, startOf(nu), nu);
+          return true;
+        }
         if (tb.id === 'audio' || tb.id === 'sub') {
           const ms = it.MediaSources && it.MediaSources[0];
           if (D.sel && ms) openTracks(ms, D.sel, false, onDetailsTrack);

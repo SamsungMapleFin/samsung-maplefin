@@ -2,6 +2,7 @@
 // build time to the keys the app uses (tools/i18n-sync.mjs, i18n/keys.json). English is bundled
 // (i18n-en.ts); the active language is a small dist/i18n/<lang>.js (global SamsungMapleFinI18n) loaded before the first screen. Missing keys fall back to English per key.
 // Debug-only texts (play info panel, logs, flags) stay English and do not go through t().
+import { config } from './config';
 import { EN } from './i18n-en';
 import { GLYPHS, LANGS } from './i18n-langs';
 
@@ -45,6 +46,12 @@ export function pickLang(raw: string): string {
   return 'en';
 }
 
+/** the version the shell loaded (the server's number changes with every upload), else the app's */
+function servedVersion(): string {
+  const sh = (window as unknown as { SamsungMapleFinShell?: { running?: string } }).SamsungMapleFinShell;
+  return (sh && sh.running) || config.version;
+}
+
 /** load dist/i18n/<lang>.js (script tag, async); done() always called (en = bundled) */
 export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => void): void {
   if (GLYPHS[lang] !== undefined && (GLYPHS[lang]) < 90) {
@@ -81,8 +88,10 @@ export function loadLang(lang: string, baseDir: string, done: (ok: boolean) => v
     (sc as unknown as { onerror: () => void }).onerror = function () {
       finish(false);
     };
+    // from the server plugin: the version in the URL (the plugin caches files for a day; a new app
+    // version got the old language file without its new texts -> English). Not for file:// (widget)
     // eslint-disable-next-line no-restricted-syntax -- a <script> element, not an image
-    sc.src = baseDir + 'i18n/' + lang + '.js';
+    sc.src = baseDir + 'i18n/' + lang + '.js' + (/^https?:/.test(baseDir) ? '?v=' + servedVersion() : '');
     document.getElementsByTagName('head')[0].appendChild(sc);
   } catch (e) {
     finish(false);

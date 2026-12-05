@@ -34,15 +34,17 @@ your Jellyfin server.
 | ![Home](docs/gallery/home.png) | ![Movie details](docs/gallery/details-movie.png) |
 | Home: hero and Continue Watching | Movie details |
 | ![Series and episodes](docs/gallery/details-series-episodes.png) | ![Library](docs/gallery/library.png) |
-| Series: seasons and episodes | Library |
+| Series: play the next episode, seasons and episodes | Library |
 | ![Seek preview](docs/gallery/player-seek-preview.png) | ![Audio and subtitles](docs/gallery/player-track-menu.png) |
 | Player: seek preview and subtitles | Audio and subtitle selection |
 | ![Search](docs/gallery/search-results.png) | ![Server selection](docs/gallery/server.png) |
 | Search | Server selection on first start |
-| ![Skip intro](docs/gallery/player-skip-intro.png) | ![Player controls with Quality](docs/gallery/player-osd.png) |
-| ![Quality during playback](docs/gallery/player-quality.png) | ![Settings](docs/gallery/settings.png) |
-| ![Settings: media playback](docs/gallery/settings-playback.png) | |
-| Skip intro, recap, credits and commercials | |
+| ![Skip intro](docs/gallery/player-skip-intro.png) | ![Player controls](docs/gallery/player-osd.png) |
+| Skip intro, recap, credits and commercials | Player controls: playback, audio, subtitles, scenes, quality, info |
+| ![Next episode](docs/gallery/player-next-episode.png) | ![Quality during playback](docs/gallery/player-quality.png) |
+| Previous / next episode from the player | Change the quality during playback |
+| ![Settings](docs/gallery/settings.png) | ![Settings: media playback](docs/gallery/settings-playback.png) |
+| Settings | Settings: media playback |
 
 Rendered by the TV's own browser: Maple 5.1 from the 2010 C-series firmware, run in the emulator
 ([`tvemu/`](tvemu/README.md), `node tvemu/run.mjs --tests site-shots --site`) with demo data. The

@@ -3,10 +3,10 @@
 // 'segments' (default) -> the app plays Jellyfin's 60 s HLS TS segments one by one (position =
 // segment start + player time, seek = play the target segment at an offset); progressive
 // transcode fallbacks -> new PlaybackInfo with StartTimeTicks and a restarted stream.
-import { app, back, errText, go, replace, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
-import { config, IMG } from '../config';
+import { app, back, errText, go, replace, retarget, reportError, screenRoot, setVideoMode, toast, type Screen, type ScreenParams, uiGen } from '../app';
+import { config } from '../config';
 import { log } from '../debug';
-import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api, backdropUrl, maxBitrate, posterUrl } from '../jellyfin/api';
+import { type Item, type MediaSource, type PlaybackInfo, type PlayReport, type SessionInfo, type TrickplayInfo, api, backdropUrl, imageUrl, maxBitrate, posterUrl, thumbUrl } from '../jellyfin/api';
 import { markHomeStale } from './home';
 import { cachedApi, itemKey } from '../jellyfin/prefetch';
 import { type SegmentList, fetchSegments, resolveUri, segmentAt } from '../jellyfin/segments';
@@ -16,7 +16,7 @@ import { type TrackSel, applySubMethod, chooseTracks, find, isTextSub, saveChoic
 import { clearSubs, cueHtml, cueIndex, loadSubs, setSubsListener, subClass, subsFocus, subsHooks, subsUrl } from './subs';
 import { asset, buildOnce, byId, div, move, preloader, setClass, setHtml, setImg, setText, vis } from './dom';
 import { closeTracks, openTracks } from './trackmenu';
-import { barActive, barHtml, barMove, makeBar } from './actionbar';
+import { OB, obActive, obCurrent, obFocus, obHtml, obIcon, obMove, obShow } from './osdbtns';
 import { closePlayInfo, openPlayInfo } from './playinfo';
 import { type PickItem, closePicker, openPicker } from './picker';
 import { t } from '../i18n';
@@ -95,8 +95,6 @@ const P = {
   /** the player screen is on top (timers must not act otherwise) */
   active: false,
   root: null as HTMLElement | null,
-  /** OSD buttons (UP/DOWN while the OSD is up): audio/subtitles, scenes, quality, info - arrow-reachable */
-  bar: makeBar('pb', ['audio|subtitles', 'scenes', 'quality', 'info'], ['ob', 'obf']),
   osdFocus: 'bar' as 'bar' | 'btns',
   /** playback info panel: buffering stats, server session line, logged once per start */
   /** async warm-up before the (blocking) native Play(): playlist + first segment headers */
@@ -118,8 +116,11 @@ const P = {
   /** segment whose "Skip ..." prompt is on screen (-1 = none) */
   msegAsk: -1,
   msegTimer: 0 as unknown as ReturnType<typeof setTimeout>,
-  /** next episode of the series (loaded once per item; '' = none / not known) */
+  /** previous / next episode of the series (loaded once per item; '' = none / not known) */
+  prevId: '',
   nextId: '',
+  prevEp: null as Item | null,
+  nextEp: null as Item | null,
   nextFor: '',
   /** inside the screen's key handler (showOsd may then end a transition's hidden OSD) */
   inKey: false,
@@ -173,6 +174,8 @@ export function playerRemote(): { [k: string]: unknown } {
     item: P.itemId,
     ms: s ? s.mediaSourceId : '',
     title: P.item ? P.item.Name : '',
+    prevEpisode: P.prevId,
+    nextEpisode: P.nextId,
     video: P.active && P.state !== 'idle' && P.state !== 'error',
     area: area,
     timeMode: P.timeMode,
@@ -218,7 +221,7 @@ function stateText(): string {
 // touches only the two time labels, the progress fill width and the knob position.
 const OY = 290; // OSD top on screen
 // y: 8 px above the OSD buttons (y 200): the 16 px knob stays clear of them (it overlapped at 192)
-const TRACK = { x: 32, y: 184, w: 896, h: 6 };
+const TRACK = { x: 32, y: 142, w: 896, h: 6 };
 /** the marker strip in the OSD: bubble at its top, knob over the track */
 const MK_Y = TRACK.y - 40;
 const KNOB_Y = 35;
@@ -248,11 +251,16 @@ function ensureRoot(): void {
     '<div id="p-sub" style="left:60px;top:440px;width:840px;height:72px;z-index:3"><div id="p-subt" class="sub" style="left:0px;bottom:0px;width:840px;height:auto;overflow:visible"></div></div>' +
     '<div id="p-osd" style="left:0px;top:' + OY + 'px;width:960px;height:250px;visibility:hidden;z-index:2">' +
     asset('ov-osd-bot', 0, 0, 960, 250) +
-    '<div id="p-sub2" class="t s14 c0" style="left:72px;top:86px;width:480px;height:18px"></div>' +
-    '<div id="p-title" class="t s26 b c1" style="left:72px;top:106px;width:660px;height:34px"></div>' +
-    '<img id="p-icon" src="' + IMG.b + 'i-play-28l.png" width="28" height="28" style="left:32px;top:110px">' +
-    '<div id="p-state" class="t r s15 ca" style="left:740px;top:114px;width:188px;height:20px"></div>' +
-    '<div id="p-info" class="t r s12 c2" style="left:560px;top:86px;width:368px;height:16px"></div>' +
+    '<div id="p-sub2" class="t s14 c0" style="left:32px;top:66px;width:540px;height:18px"></div>' +
+    '<div id="p-title" class="t s26 b c1" style="left:32px;top:84px;width:540px;height:34px"></div>' +
+    '<div id="p-state" class="t r s15 ca" style="left:740px;top:92px;width:188px;height:20px"></div>' +
+    '<div id="p-info" class="t r s12 c2" style="left:560px;top:70px;width:368px;height:16px"></div>' +
+    // previous / next episode card (while its button is focused), over p-state / p-info
+    '<div id="p-card" style="left:600px;top:10px;width:328px;height:110px;visibility:hidden">' + asset('ncard', 0, 0, 328, 110) +
+    '<img id="p-cardi" width="160" height="90" style="left:10px;top:10px;width:160px;height:90px">' + asset('m-nc', 10, 10, 160, 90) +
+    '<div id="p-cardh" class="t s12 b ca" style="left:182px;top:14px;width:136px;height:16px"></div>' +
+    '<div id="p-cardm" class="t s14 c2" style="left:182px;top:34px;width:136px;height:18px"></div>' +
+    '<div id="p-cardt" class="s17 b c1" style="left:182px;top:56px;width:136px;height:44px;overflow:hidden"></div></div>' +
     div('trk', TRACK.x, TRACK.y, TRACK.w, TRACK.h, '<div id="p-ghost" class="ghost" style="left:0px;top:0px;width:0px;height:6px"></div><div id="p-fill" class="fill" style="left:0px;top:0px;width:0px;height:6px"></div>') +
     // seek marker (knob + time bubble) in a strip just as tall as they are: Maple repaints a moved
     // element from its PARENT's origin to the element (in p-osd that was ~900x203 per step)
@@ -260,10 +268,10 @@ function ensureRoot(): void {
     '<div id="p-knob" style="left:' + (TRACK.x - 8) + 'px;top:' + KNOB_Y + 'px;width:16px;height:16px">' + asset('knob', 0, 0, 16, 16) + '</div>' +
     '<div id="p-bub" style="left:0px;top:0px;width:80px;height:28px;visibility:hidden">' + asset('bubble', 0, 0, 80, 28) +
     '<div id="p-bubt" class="t c s14 b cd" style="left:0px;top:5px;width:80px;height:18px"></div></div></div>' +
-    '<div id="p-time" class="t s15 c1" style="left:32px;top:206px;width:200px;height:20px"></div>' +
-    '<div id="p-rem" class="t r s15 c2" style="left:808px;top:206px;width:120px;height:20px"></div>' +
-    // 4 buttons (504 px) between the time labels (p-time ends at 232, p-rem starts at 808)
-    barHtml(P.bar, 240, 200) +
+    '<div id="p-time" class="t s15 c1" style="left:32px;top:156px;width:200px;height:20px"></div>' +
+    '<div id="p-rem" class="t r s15 c2" style="left:808px;top:156px;width:120px;height:20px"></div>' +
+    // round icon buttons under the times, their focused name under them (osdbtns.ts)
+    obHtml(186) +
     '</div>' +
     '<div id="p-thumb" class="ph" style="left:0px;top:0px;width:10px;height:10px;visibility:hidden;z-index:3"></div>' +
     // seek transition (xfShow): the picture of the target at its NATIVE size, ABOVE the OSD (never
@@ -292,9 +300,8 @@ function renderStatic(): void {
   const tt = titles();
   setText(byId('p-sub2'), tt[1]);
   setText(byId('p-title'), tt[0]);
-  const ic = byId('p-icon') as HTMLImageElement | null;
-  const want = IMG.b + 'i-' + (P.state === 'paused' ? 'pause' : 'play') + '-28l.png';
-  setImg(ic, want);
+  if (P.state === 'paused') obIcon('pp', 'play', 'play');
+  else obIcon('pp', 'pause', 'pause');
   setText(byId('p-state'), P.seekTarget >= 0 ? '' : P.seekPending || P.state !== 'playing' ? stateText() : '');
   const s = P.stream;
   setText(
@@ -351,7 +358,7 @@ function renderSub(): void {
     setHtml(el, '');
   }
   setHtml(el, html);
-  move(byId('p-sub'), 60, P.osdVisible ? OY + 72 - 72 : OY + 222 - 72);
+  move(byId('p-sub'), 60, P.osdVisible ? OY - 72 : OY + 222 - 72);
 }
 
 /** time update: only when the shown second changes and the OSD is visible */
@@ -369,26 +376,53 @@ function updateOsd(fromTime?: boolean): void {
 /** focus back on the progress bar (LEFT/RIGHT = seek preview) */
 function osdFocusBar(): void {
   P.osdFocus = 'bar';
-  barActive(P.bar, false);
+  obActive(false);
 }
 
-function openTrackMenu(): void {
-  if (P.ms && P.sel) openTracks(P.ms, P.sel, true, onTrackPick);
+function openTrackMenu(subs?: boolean): void {
+  if (P.ms && P.sel) {
+    hideOsd(true);
+    openTracks(P.ms, P.sel, true, onTrackPick, subs);
+  }
   else toast(t('nothingHere'), 'info');
 }
 
 /** keys while an OSD button is focused */
 function osdButtonsKey(k: Key): boolean {
   showOsd();
-  if (barMove(P.bar, k)) return true;
+  if (obMove(k)) return true;
   if (k === 'enter') {
-    if (P.bar.index === 0) openTrackMenu();
-    else if (P.bar.index === 1) openChapters();
-    else if (P.bar.index === 2) openQuality();
+    const id = obCurrent();
+    if (id === 'prev') playEpisode(P.prevEp, 'previous');
+    else if (id === 'next') playEpisode(P.nextEp, 'next');
+    else if (id === 'rw' || id === 'ff') {
+      // one step like the RW / FF keys, at once (no preview to confirm)
+      seekBy(id === 'rw' ? -seekStep(-2, true) : seekStep(2, true));
+      if (P.seekTarget >= 0) commitSeek();
+    } else if (id === 'pp') togglePause();
+    else if (id === 'audio' || id === 'sub') openTrackMenu(id === 'sub');
+    else if (id === 'scenes') openChapters();
+    else if (id === 'quality') openQuality();
     else openPlayInfo(infoProvider);
   } else if (k === 'up' || k === 'down' || k === 'back') osdFocusBar();
   else return false;
   return true;
+}
+
+/** the previous / next episode card while its OSD button is focused (not over a skip prompt) */
+function renderCard(id: string): void {
+  const ep = id === 'prev' ? P.prevEp : id === 'next' ? P.nextEp : null;
+  const on = !!ep && P.msegAsk < 0;
+  if (on && ep) {
+    setText(byId('p-cardh'), t(id === 'prev' ? 'previousEpisode' : 'nextEpisode').toUpperCase());
+    const min = Math.round(ticksToSec(ep.RunTimeTicks) / 60);
+    setText(byId('p-cardm'), episodeCode(ep).replace(/\s+$/, '') + (min ? '  \u2022  ' + t('minutes', min) : ''));
+    setText(byId('p-cardt'), ep.Name || '');
+    setImg(byId('p-cardi'), thumbUrl(ep, 160, 90));
+  }
+  vis(byId('p-card'), on);
+  vis(byId('p-state'), !on);
+  vis(byId('p-info'), !on);
 }
 
 function showOsd(ms?: number): void {
@@ -401,11 +435,14 @@ function showOsd(ms?: number): void {
   vis(byId('p-osd'), true);
   if (!was && P.cueIdx >= 0) renderSub();
   clearTimeout(P.osdTimer);
-  if (P.state !== 'paused') P.osdTimer = setTimeout(hideOsd, ms || config.osdHideMs);
+  if (P.state !== 'paused') P.osdTimer = setTimeout(function () {
+    hideOsd();
+  }, ms || config.osdHideMs);
 }
 
-function hideOsd(): void {
-  if (P.state === 'paused' || P.seekTarget >= 0 || P.seekPending) return;
+/** force: also while paused (a side panel opens over the right part of the OSD) */
+function hideOsd(force?: boolean): void {
+  if (!force && (P.state === 'paused' || P.seekTarget >= 0 || P.seekPending)) return;
   P.osdVisible = false;
   osdFocusBar();
   vis(byId('p-osd'), false);
@@ -739,9 +776,13 @@ function openQuality(): void {
   }
   const items: PickItem[] = [];
   for (let i = 0; i < BITRATES.length; i++) items.push({ label: bitrateText(BITRATES[i]), value: String(BITRATES[i]) });
+  const s = P.stream;
+  const now = (s.method === 'DirectPlay' ? t('directPlaying') : s.method === 'DirectStream' ? t('directStreaming') : t('transcoding')) +
+    (P.ms && P.ms.Bitrate ? '  \u2022  ' + Math.round(P.ms.Bitrate / 100000) / 10 + ' Mb/s' : '');
+  hideOsd(true);
   openPicker(t('quality'), items, String(settings.maxBitrateMbps), function (v: string) {
     pickQuality(Number(v));
-  });
+  }, undefined, undefined, { over: t('playbackHeader'), caption: now });
 }
 
 /** a quality (max bitrate) picked in the player: saved as the setting; the stream restarts at the
@@ -1485,15 +1526,23 @@ function openChapters(): void {
   for (let i = 0; i < ch.length; i++) {
     const sec = ticksToSec(ch[i].StartPositionTicks);
     if (sec <= P.posSec) cur = i;
-    items.push({ label: fmtTime(sec) + '   ' + (ch[i].Name || t('scenes') + ' ' + (i + 1)), value: String(sec) });
+    items.push({
+      label: ch[i].Name || t('scenes') + ' ' + (i + 1),
+      caption: fmtTime(sec),
+      value: String(sec),
+      // the chapter's picture at the row's size (the server crops it)
+      thumb: ch[i].ImageTag ? imageUrl(P.itemId, 'Chapter', 112, 63, ch[i].ImageTag, i) : undefined,
+    });
   }
+  items[cur].accent = true;
+  hideOsd(true);
   openPicker(t('scenes'), items, items[cur].value, function (v: string) {
     const target = Number(v);
     log('seek', 'chapter -> ' + target);
     P.seekTarget = clamp(target, 0, Math.max(0, P.durSec ? P.durSec - 5 : target));
     rearmSegments(P.seekTarget);
     commitSeek();
-  });
+  }, undefined, undefined, { over: titles()[0] });
 }
 
 function trickUrl(idx: number): string {
@@ -1527,7 +1576,8 @@ function thOpen(): void {
     TH.boxSet = true;
     const w = t.info.Width || t.width;
     const h2 = t.info.Height || Math.round((t.width * 9) / 16);
-    move(byId('p-thumb'), Math.round((960 - w) / 2), OY + TRACK.y - 48 - h2, w, h2);
+    // above the OSD (never overlapping it: a repaint spanning both redrew the whole OSD)
+    move(byId('p-thumb'), Math.round((960 - w) / 2), OY - 4 - h2, w, h2);
   }
   // around the start position: current place + one step either way
   thRequest(thIdx(P.posSec), false);
@@ -2273,21 +2323,57 @@ function stopAndBack(): void {
 
 // ---------- watched + next episode ----------
 
-/** the next episode's id, fetched in the background when an episode starts */
+/** previous / next episode ids, fetched in the background when an episode starts; their OSD
+ *  buttons show when they are known */
 function loadNext(it: Item): void {
-  if (P.nextFor === it.Id) return;
+  if (P.nextFor === it.Id) {
+    showEpisodeButtons(true);
+    return;
+  }
   P.nextFor = it.Id;
+  P.prevId = '';
   P.nextId = '';
+  P.prevEp = null;
+  P.nextEp = null;
+  showEpisodeButtons(false);
   if (it.Type !== 'Episode' || !it.SeriesId) return;
   const id = it.Id;
-  api.nextEpisode(it.SeriesId, id).then(
-    (n) => {
+  api.adjacentEpisodes(it.SeriesId, id).then(
+    (r) => {
       if (P.nextFor !== id) return;
+      const n = r.next;
+      let p = r.prev;
+      // specials (season 0) are listed first: S1E1 has no "previous" in them
+      if (p && p.ParentIndexNumber === 0 && it.ParentIndexNumber !== 0) p = null;
+      P.prevEp = p;
+      P.nextEp = n;
+      P.prevId = p ? p.Id : '';
       P.nextId = n ? n.Id : '';
-      log('play', 'next episode: ' + (n ? episodeCode(n) + n.Name : 'none'));
+      log('play', 'previous episode: ' + (p ? episodeCode(p) + p.Name : 'none') + ', next: ' + (n ? episodeCode(n) + n.Name : 'none'));
+      if (P.active && P.itemId === id) showEpisodeButtons(true);
     },
     () => {},
   );
+}
+
+function showEpisodeButtons(on: boolean): void {
+  obShow('prev', on && !!P.prevId);
+  obShow('next', on && !!P.nextId);
+  renderCard(OB.active ? obCurrent() : '');
+}
+
+/** OSD previous / next episode: this one stops (counted as watched when far enough, like RETURN),
+ *  the other starts in its place (from its resume position); RETURN from it goes where this one's
+ *  would have (this episode's details become the new one's) */
+function playEpisode(ep: Item | null, which: string): void {
+  if (!ep) return;
+  const it = P.item;
+  log('play', which + ' episode: ' + episodeCode(ep) + ep.Name + ' (left at ' + Math.round(P.posSec) + '/' + Math.round(P.durSec) + ' s)');
+  if (watchedEnough()) P.posSec = P.durSec;
+  if (it && it.SeriesId) cachedApi.forget(itemKey(it.SeriesId));
+  retarget('details', P.itemId, ep.Id);
+  // the light list item has no media sources: the player fetches the full one
+  replace('player', { id: ep.Id, start: ticksToSec(ep.UserData && ep.UserData.PlaybackPositionTicks) });
 }
 
 /** stopped in the end credits (outro segment) or past WATCHED_PCT: counts as watched */
@@ -2376,7 +2462,7 @@ function playerKey(k: Key): boolean {
       // OSD up: UP/DOWN moves focus to the OSD buttons (the bar keeps LEFT/RIGHT = seek)
       if (P.osdVisible && P.seekTarget < 0) {
         P.osdFocus = 'btns';
-        barActive(P.bar, true);
+        obActive(true);
       }
       showOsd();
       return true;
@@ -2418,7 +2504,8 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
     P.state = 'idle';
     P.seekTarget = -1;
     P.seekPending = false;
-    P.bar.index = 0; // a new video starts with the first OSD button
+    obFocus('pp'); // a new video starts with play / pause focused
+    if (P.nextFor !== P.itemId) showEpisodeButtons(false);
     applySubMethod(); // the subtitle setting applies from this start on
     thRelease();
     xfRelease();
@@ -2502,6 +2589,7 @@ export const playerScreen: Screen & { command?: (c: { cmd: string; url?: string;
 
 // the platform player is wired once at boot
 export function wirePlayer(): void {
+  OB.onFocus = renderCard;
   app.platform.player.setEvents(events);
   setSubsListener(onSubsProgress);
   subsHooks.appearance = renderSub;

@@ -126,5 +126,9 @@
   "default": "Default",
   "people": "People",
   "backdrop": "Backdrop",
-  "trickplay": "Trickplay"
+  "trickplay": "Trickplay",
+  "nextEpisode": "HeaderNextEpisode",
+  "rewind": "Rewind",
+  "fastForward": "FastForward",
+  "minutes": "ValueMinutes"
 }

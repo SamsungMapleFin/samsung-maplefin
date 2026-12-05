@@ -1,5 +1,33 @@
 # SamsungMapleFin status
 
+## 0.5.39 (TV: OSD, side panel and series view seen on the TV through the server; tests green)
+
+- **Player OSD: one row of round icon buttons** (`src/ui/osdbtns.ts`, pre-composited 44 px images
+  `ob-<icon>[-f]`): previous episode, rewind, play/pause, fast-forward, next episode on the left; audio,
+  subtitles, scenes, quality, info on the right; the focused button's name under it. Play/pause is
+  focused first. Rewind / fast-forward jump at once (one RW / FF step).
+- **Previous / next episode** in the player (series, all seasons: `/Shows/{id}/Episodes?adjacentTo=`,
+  one light request; specials are not "previous" of S1E1). Hidden at the ends and for films. The
+  focused one shows a card (picture, S1:E4, runtime, name) above the buttons. Switching stops the
+  episode (counted as watched when far enough, like RETURN) and starts the other at its resume point;
+  RETURN then goes to that episode's details.
+- **Side panel** (`src/ui/sidepanel.ts`, the Jellyfin Android TV settings look: 350x508 on the right,
+  rows with an icon / picture, the value under the name, chevron / radio): settings, every picker
+  (library sort, segments ...), audio / subtitles, scenes (chapter pictures, the current one marked)
+  and quality (the current stream above the list). Every setting opens a list, yes / no ones too;
+  sign-out asks on a list; "Stream type" is a list (two OKs used to cycle to "segments" unnoticed:
+  then a lower quality failed on the TV, the VAAPI SPS fix only runs in the plugin's HLS). The rows are
+  a flat region (a page change repaints the rows' box, not from the screen origin); the panel is built
+  hidden at boot (its first build repainted the whole screen).
+- **Series view** (Details of a series): play / resume the next episode (`/Shows/NextUp?seriesId=`) is
+  the first, focused button; season tabs; a row of episode cards (208x117, progress / watched, number +
+  name, runtime / resume point under it), the focused episode's overview under the row.
+- The language file is loaded with the served version in its URL (`i18n/pl.js?v=0.5.39.N`): the plugin
+  caches files for a day, a new version got the old file and showed new texts in English.
+- The subtitle sample in Settings is tall enough for three lines of the largest size.
+- Tests: smoke (OSD icons, episode card + switch, side panel pages, every setting as a list, series
+  view); TV render goldens + repaint budget updated (side panel page: 160 kpx = its rows' box).
+
 ## 0.5.38 (verified on the TV with the plugin's TV view / remote API, 2026-12-03)
 
 - **Seeks are native jumps** (`config.seekMode = 'jump'`, flag `seekMode=trim|resume|jump`): JumpForward /

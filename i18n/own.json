@@ -3,13 +3,15 @@
     "pluginHint": "Tip: install the SamsungMapleFin server plugin (smoother playback, app updates). Plugin repository: {0}",
     "httpsUnsupported": "2010 TVs cannot use modern HTTPS. Use http://<server LAN address>:8096",
     "seekPicture": "Picture while seeking",
-    "videoFrame": "Video frame"
+    "videoFrame": "Video frame",
+    "previousEpisode": "Previous episode"
   },
   "pl": {
     "pluginHint": "Wskazówka: zainstaluj wtyczkę serwera SamsungMapleFin (płynniejsze odtwarzanie, aktualizacje aplikacji). Repozytorium wtyczek: {0}",
     "httpsUnsupported": "Telewizory z 2010 r. nie obsługują nowoczesnego HTTPS. Użyj http://<adres serwera w sieci LAN>:8096",
     "seekPicture": "Obraz podczas przewijania",
-    "videoFrame": "Klatka filmu"
+    "videoFrame": "Klatka filmu",
+    "previousEpisode": "Poprzedni odcinek"
   },
   "overrides": {
     "pl": {

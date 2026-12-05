@@ -27,11 +27,14 @@ export function asset(name: string, x: number, y: number, w: number, h: number, 
 // its PNG background a moment later (the PNG was fetched + decoded only then): a see-through panel for
 // a frame. The backgrounds are loaded once at boot by detached Images (paint nothing) and kept
 // referenced, so the first open paints the panel in one go.
-const UI_PNGS = ['panel', 'panel-tall', 'panel-short', 'toast', 'toast-e', 'ov-osd-bot', 'knob', 'bubble', 'row-f', 'srow-f', 'obtn', 'obtn-f', 'i-check-d', 'i-check-l'];
+// + the player's OSD icon buttons, normal and focused (osdbtns.ts)
+const OB_ICONS = ['prev', 'rw', 'play', 'pause', 'ff', 'next', 'audio', 'sub', 'list', 'tune', 'info'];
+const UI_PNGS = ['panel', 'panel-tall', 'panel-short', 'toast', 'toast-e', 'ov-osd-bot', 'knob', 'bubble', 'row-f', 'srow-f', 'ncard', 'm-nc', 'i-check-d', 'i-check-l'];
 const KEEP: HTMLImageElement[] = [];
 
 export function preloadUiPngs(): void {
   if (KEEP.length) return;
+  for (let j = 0; j < OB_ICONS.length; j++) UI_PNGS.push('ob-' + OB_ICONS[j], 'ob-' + OB_ICONS[j] + '-f');
   for (let i = 0; i < UI_PNGS.length; i++) {
     try {
       const im = new Image();

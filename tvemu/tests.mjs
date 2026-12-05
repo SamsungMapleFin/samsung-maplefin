@@ -93,11 +93,11 @@ export const TESTS = [
       await t.key('UP', 'RIGHT');
       t.expect((await t.eval('return document.getElementById("lbb1").className;')) === 'hbf', 'bar: "Sort" focused');
       await t.key('ENTER');
-      await t.waitFor('sort picker', visible('pick'));
-      t.expect((await t.text('pk-rows')).indexOf('Date Added') >= 0, 'sort options');
+      await t.waitFor('sort picker', visible('sp'));
+      t.expect((await t.text('sp-rows')).indexOf('Date Added') >= 0, 'sort options');
       await t.shot('sort-picker');
       await t.key('RETURN', 'RIGHT', 'RIGHT', 'ENTER');
-      await t.waitFor('A-Z picker', visible('pick'));
+      await t.waitFor('A-Z picker', visible('sp'));
       await t.shot('letters');
       await t.key('RETURN', 'RETURN');
     },
@@ -108,24 +108,26 @@ export const TESTS = [
       await t.eval(nav('home'));
       await t.waitFor('home', 'var h = document.getElementById("h-rows"); return !!h && h.innerHTML.indexOf("Continue Watching") >= 0;');
       await t.key('UP', 'RIGHT', 'RIGHT', 'ENTER');
-      await t.waitFor('settings panel', visible('info'));
-      t.expect((await t.text('info')).indexOf('Subtitles') >= 0, 'settings: sections (subtitles)');
+      await t.waitFor('settings panel', visible('sp'));
+      t.expect((await t.text('sp-rows')).indexOf('Subtitles') >= 0, 'settings: sections (subtitles)');
       await t.shot('panel');
       await t.key('DOWN', 'ENTER'); // Media playback
-      t.expect((await t.text('info')).indexOf('Quality') >= 0, 'settings: quality row');
-      t.expect((await t.text('info')).indexOf('Media Segment') >= 0, 'settings: media segments row');
+      t.expect((await t.text('sp-rows')).indexOf('Quality') >= 0, 'settings: quality row');
+      t.expect((await t.text('sp-rows')).indexOf('Media Segment') >= 0, 'settings: media segments row');
       await t.shot('playback');
-      t.expect((await t.text('info')).indexOf('Transcoding') < 0, 'settings: no "Transcoding" switch (the video is encoded only when needed)');
+      t.expect((await t.text('sp-rows')).indexOf('Transcoding') < 0, 'settings: no "Transcoding" switch (the video is encoded only when needed)');
       await t.key('DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER'); // quality, audio, picture while seeking, autonext, segments
-      await t.waitFor('segment types picker', visible('pick'));
+      await t.waitFor('segment types picker', 'var e = document.getElementById("sp-title"); return !!e && e.innerHTML.indexOf("Segment") >= 0;');
       await t.shot('segments');
       await t.key('RETURN', 'RETURN', 'DOWN', 'ENTER', 'DOWN'); // sections -> Subtitles -> "Text size"
       t.expect((await t.eval('return document.getElementById("inf-prev").style.visibility;')) === 'visible', 'settings: subtitle sample on the subtitles page');
-      await t.key('RIGHT');
-      t.expect((await t.eval('return SamsungMapleFin.subs.settings.subSize;')) === 'large', 'RIGHT on "Text size" -> Large (saved)');
-      t.expect((await t.eval('return document.getElementById("inf-prev").innerHTML;')).indexOf('sub-large') >= 0, 'the sample is drawn large at once');
+      // every setting is a list: OK opens the sizes, DOWN previews Large in the sample, OK saves it
+      await t.key('ENTER', 'DOWN');
+      t.expect((await t.eval('return document.getElementById("inf-prev").innerHTML;')).indexOf('sub-large') >= 0, 'the sample follows the focus in the list (Large)');
       await t.shot('subtitles');
-      await t.key('LEFT', 'RETURN', 'RETURN');
+      await t.key('ENTER');
+      t.expect((await t.eval('return SamsungMapleFin.subs.settings.subSize;')) === 'large', 'OK on "Large" -> saved');
+      await t.key('ENTER', 'UP', 'ENTER', 'RETURN', 'RETURN'); // back to Normal, close
     },
   },
   {
@@ -143,11 +145,13 @@ export const TESTS = [
       await t.waitFor('past the intro', 'var e = document.getElementById("p-skip"); var s = SamsungMapleFin.app.stack, d = s[s.length - 1].screen.describe(); var m = /^playing (\\d+)\\//.exec(d); return e.style.visibility === "hidden" && !!m && Number(m[1]) >= 400;', 15000);
       t.expect((await pos()) >= 400, 'OK skipped to the end of the intro (6:40)');
       // OSD -> buttons -> "Scenes" (opens on the current chapter, 5:00) -> UP: "The Dragon" (2:00, a backward jump)
-      await t.key('INFO', 'DOWN', 'RIGHT');
-      t.expect((await t.eval('return document.getElementById("pb1").className;')) === 'obf', 'OSD: "Scenes" button focused');
+      // icon buttons: play/pause focused first, then fast-forward, audio, subtitles, scenes
+      await t.key('INFO', 'DOWN', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+      t.expect((await t.eval('return document.getElementById("ob-scenes").src;')).indexOf('ob-list-f.png') >= 0, 'OSD: "Scenes" button focused');
+      await t.shot('osd-buttons');
       await t.key('ENTER');
-      await t.waitFor('scenes list', 'var e = document.getElementById("pick"); return e.style.visibility === "visible";');
-      t.expect((await t.text('pk-rows')).indexOf('The Dragon') >= 0, 'the chapters of the movie');
+      await t.waitFor('scenes list', 'var e = document.getElementById("sp"); return e.style.visibility === "visible";');
+      t.expect((await t.text('sp-rows')).indexOf('The Dragon') >= 0, 'the chapters of the movie');
       await t.shot('scenes');
       await t.key('UP', 'ENTER');
       // a backward jump restarts the stream (after the 3 s safety delay): playing again near 2:00

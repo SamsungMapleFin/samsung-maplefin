@@ -159,6 +159,13 @@ export function replace(name: string, params?: ScreenParams): void {
   show(e, false);
 }
 
+/** the screen under the top one is `name` showing item `fromId`: it shows `toId` instead when
+ *  it comes back (player -> previous / next episode: RETURN goes to that episode's details) */
+export function retarget(name: string, fromId: string, toId: string): void {
+  const e = app.stack[app.stack.length - 2];
+  if (e && e.screen.name === name && e.params.id === fromId) e.params = { id: toId };
+}
+
 /** replace the whole stack (login -> home, logout -> login) */
 export function reset(name: string, params?: ScreenParams): void {
   hideTop();

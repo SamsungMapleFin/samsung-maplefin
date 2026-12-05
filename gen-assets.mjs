@@ -235,6 +235,20 @@ const SHAPES = {
   heart0: (x, y) => inHeart(x, y) && !inHeartHole(x, y),
   // empty circle (not watched) next to 'check' (watched)
   circle: (x, y) => Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.3) < 0.05,
+  // previous / next episode (OSD): triangle + bar
+  prev: (x, y) => (x > 0.22 && x < 0.34 && y > 0.24 && y < 0.76) || inPoly(x, y, [[0.78, 0.24], [0.36, 0.5], [0.78, 0.76]]),
+  next: (x, y) => (x > 0.66 && x < 0.78 && y > 0.24 && y < 0.76) || inPoly(x, y, [[0.22, 0.24], [0.64, 0.5], [0.22, 0.76]]),
+  // quality: three sliders (line + knob)
+  tune: (x, y) =>
+    ((Math.abs(y - 0.26) < 0.045 || Math.abs(y - 0.5) < 0.045 || Math.abs(y - 0.74) < 0.045) && x > 0.14 && x < 0.86) ||
+    (Math.abs(x - 0.64) < 0.07 && Math.abs(y - 0.26) < 0.1) || (Math.abs(x - 0.34) < 0.07 && Math.abs(y - 0.5) < 0.1) || (Math.abs(x - 0.56) < 0.07 && Math.abs(y - 0.74) < 0.1),
+  // settings icons: play in a ring, a person, a chevron
+  playc: (x, y) => Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.38) < 0.05 || inPoly(x, y, [[0.41, 0.33], [0.68, 0.5], [0.41, 0.67]]),
+  person: (x, y) => Math.hypot(x - 0.5, y - 0.33) < 0.17 || (y > 0.62 && y < 0.84 && sdRoundRect(x, y, 0.17, 0.6, 0.66, 0.3, 0.14) < 0),
+  chev: (x, y) => sdSegment(x, y, 0.4, 0.26, 0.64, 0.5) < 0.07 || sdSegment(x, y, 0.64, 0.5, 0.4, 0.74) < 0.07,
+  // info: ring, dot, bar
+  info: (x, y) =>
+    Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.38) < 0.05 || Math.hypot(x - 0.5, y - 0.31) < 0.06 || (Math.abs(x - 0.5) < 0.05 && y > 0.42 && y < 0.72),
   sub: (x, y) => {
     const d = sdRoundRect(x, y, 0.08, 0.2, 0.84, 0.6, 0.1);
     if (d > 0) return false;
@@ -279,9 +293,54 @@ pill('field-s', 600, 46, 12, SURFACE2, 1, { width: 2, color: [58, 58, 70] });
 pill('field-sf', 600, 46, 12, SURFACE2, 1, { width: 2, color: A1 });
 pill('hbtn', 120, 32, 16, [255, 255, 255], 0.12); // header / OSD action buttons
 pill('hbtn-f', 120, 32, 16, WHITE, 1);
-// over the video (page transparent): fully opaque backings
-pill('obtn', 120, 32, 16, [21, 21, 29], 1, { width: 1, color: [74, 74, 92] });
-pill('obtn-f', 120, 32, 16, WHITE, 1, { width: 2, color: A1 });
+// OSD icon buttons (player): round 44 px pill + 22 px icon pre-composited, normal / focused
+function iconPill(name, w, h, r, fill, border, shape, col, s = 22) {
+  const ox = (w - s) / 2, oy = (h - s) / 2;
+  render(name, w, h, (x, y) => {
+    const d = sdRoundRect(x, y, 0.5, 0.5, w - 1, h - 1, r);
+    if (d > 0) return [0, 0, 0, 0];
+    if (d > -border.width) return [...border.color, 1];
+    const u = (x - ox) / s, v = (y - oy) / s;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 && shape(u, v) ? [...col, 1] : [...fill, 1];
+  }, 6);
+}
+const OSD_ICONS = ['prev', 'rw', 'play', 'pause', 'ff', 'next', 'audio', 'sub', 'list', 'tune', 'info'];
+for (const n of OSD_ICONS) {
+  iconPill('ob-' + n, 44, 44, 22, [21, 21, 29], { width: 1, color: [74, 74, 92] }, SHAPES[n], WHITE);
+  iconPill('ob-' + n + '-f', 44, 44, 22, WHITE, { width: 2, color: A1 }, SHAPES[n], DARK);
+}
+// side panel (sidepanel.ts, the Jellyfin Android TV settings look): panel, focused rows, icons
+const SP_BG = [28, 32, 38]; // #1C2026
+const SP_ROW = [54, 57, 63]; // #36393F
+const SP_ICON = [207, 207, 207]; // #CFCFCF
+const SP_CYAN = [0, 164, 221];
+pill('sp-panel', 350, 508, 16, SP_BG, 1);
+for (const h of [44, 58, 79]) pill('sp-row' + h, 334, h, 16, SP_ROW, 1);
+mask('m-sp', 112, 63, 6, SP_BG);
+mask('m-spf', 112, 63, 6, SP_ROW);
+for (const n of ['tune', 'playc', 'sub', 'person', 'info', 'chev']) {
+  render('sp-' + n, 24, 24, (x, y) => (SHAPES[n](x / 24, y / 24) ? [...SP_ICON, 1] : [0, 0, 0, 0]), 6);
+}
+// check box / radio, 20 px: on = cyan with a white check / dot, off = a grey ring
+render('sp-on', 20, 20, (x, y) => {
+  if (sdRoundRect(x, y, 1, 1, 18, 18, 4) > 0) return [0, 0, 0, 0];
+  return SHAPES.check(x / 20, y / 20) ? [...WHITE, 1] : [...SP_CYAN, 1];
+}, 6);
+render('sp-off', 20, 20, (x, y) => {
+  const d = sdRoundRect(x, y, 1, 1, 18, 18, 4);
+  return d <= 0 && d > -2 ? [116, 116, 116, 1] : [0, 0, 0, 0];
+}, 6);
+render('sp-radio', 20, 20, (x, y) => {
+  const r = Math.hypot(x - 10, y - 10);
+  return r > 9 ? [0, 0, 0, 0] : r < 4 ? [...WHITE, 1] : [...SP_CYAN, 1];
+}, 6);
+render('sp-radio0', 20, 20, (x, y) => {
+  const r = Math.hypot(x - 10, y - 10);
+  return r <= 9 && r > 7 ? [116, 116, 116, 1] : [0, 0, 0, 0];
+}, 6);
+// next / previous episode card above the OSD buttons; its picture's rounded corners
+pill('ncard', 328, 110, 12, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] });
+mask('m-nc', 160, 90, 6, [22, 22, 30]);
 pill('row-f', 372, 34, 8, WHITE, 1); // side menu row (track menu)
 pill('srow-f', 560, 36, 8, WHITE, 1); // settings row
 pill('panel', 640, 440, 18, [22, 22, 30], 1, { width: 1, color: [42, 42, 54] }); // info / settings
@@ -337,7 +396,7 @@ render('ov-hero', 640, 360, (x, y) => {
 // player OSD: top and bottom strips at their drawn size (the middle stays untouched)
 gradV('ov-osd-top', 960, 110, [0, 0, 0], 0.75, 0);
 // bottom OSD: quick ramp to a strong backing behind the titles / buttons / times (over video)
-render('ov-osd-bot', 960, 250, (_x, y) => [11, 11, 16, y < 70 ? 0.9 * smooth(y / 70) : 0.9 + 0.06 * Math.min(1, (y - 70) / 60)], 1);
+render('ov-osd-bot', 960, 250, (_x, y) => [11, 11, 16, y < 50 ? 0.9 * smooth(y / 50) : 0.9 + 0.06 * Math.min(1, (y - 50) / 60)], 1);
 // "Szukaj" tile in the libraries row (208x117, like a library thumb)
 render('tile-search', 208, 117, (x, y) => {
   const cx = 104, cy = 54;

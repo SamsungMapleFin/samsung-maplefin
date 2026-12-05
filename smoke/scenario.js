@@ -137,6 +137,14 @@ JCPlayer.OnStreamInfoReady();
 check(called('area ') === 'area 0,70 960x400', 'picture keeps its aspect (1920x800 from the player -> letterboxed 960x400): ' + called('area '));
 __drain();
 check(__http.join('\n').indexOf('Subtitles/3/0/Stream.vtt') >= 0 && __http.join('\n').indexOf('cues%20parsed%20in') >= 0, 'preferred text subtitles (pol) fetched as VTT after the start + parsed in slices');
+// OSD icon buttons (osdbtns.ts): focused = the '-f' image; obGo(n): leftmost shown button, then n x RIGHT
+// (a film: rw 0, pp 1, ff 2, audio 3, sub 4, scenes 5, quality 6, info 7)
+function obF(id) { var e = __els['ob-' + id]; return !!e && ((e._src || e._attr.src || '') + '').indexOf('-f.png') >= 0; }
+function obWhich() { var ids = ['prev', 'rw', 'pp', 'ff', 'next', 'audio', 'sub', 'scenes', 'quality', 'info']; for (var i = 0; i < ids.length; i++) if (obF(ids[i])) return ids[i]; return '-'; }
+function obGo(n) { var i; for (i = 0; i < 10; i++) SamsungMapleFin.key({ keyCode: 4 }); for (i = 0; i < n; i++) SamsungMapleFin.key({ keyCode: 5 }); }
+// side panel (sidepanel.ts): the page title, its rows' markup
+function spT() { return __html('sp-title'); }
+function spR() { return __html('sp-rows'); }
 function desc() { return SamsungMapleFin.app.stack[SamsungMapleFin.app.stack.length - 1].screen.describe(); }
 check(desc().indexOf('playing 335/600') === 0, 'global position = segment start + player time: ' + desc());
 __drain();
@@ -145,20 +153,22 @@ SamsungMapleFin.key({ keyCode: 31 }); // INFO shows the OSD
 check(__html('p-time') === '5:35' && __vis('p-osd') === 'visible', 'OSD time label: ' + __html('p-time'));
 __drain();
 SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 29461 });
-check(__els['pb0'] && __els['pb0'].className === 'obf', 'player: DOWN with the OSD up focuses the OSD buttons ("Audio i napisy")');
+check(obF('pp') && !obF('rw') && __vis('ob-lab') === 'visible' && __html('ob-lab') === 'Pauza', 'player: DOWN with the OSD up focuses the OSD buttons (play / pause, its name under it): ' + __html('ob-lab'));
+obGo(3);
+check(obF('audio') && !obF('pp'), 'OSD: RIGHT moves across the icon buttons (to "Audio", past the hidden next-episode button)');
 SamsungMapleFin.key({ keyCode: 29443 }); __drain();
-check(__vis('tm') === 'visible' && __html('tm-rows').indexOf('English PGS (Transkodowanie)') >= 0, 'green key opens audio/subtitle menu: ' + __html('tm-rows').substring(0, 120));
+check(__vis('sp') === 'visible' && spR().indexOf('English PGS (Transkodowanie)') >= 0 && spR().indexOf('sp-radio.png') > 0, 'OSD "Audio" opens the audio/subtitle panel (chosen tracks with a radio): ' + spR().replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').substring(0, 160));
 // down x4 -> English PGS (rows: hdr, pol, eng, hdr, off, pol srt, eng pgs), Enter -> restart with burn-in
 key(29461); key(29461); key(29461); key(29461);
 __calls = [];
 key(29443);
-check(__vis('tm') === 'hidden', 'menu closed after choice');
+check(__vis('sp') === 'hidden', 'menu closed after choice');
 check(__http.join('\n').indexOf('SubtitleStreamIndex=4&SubtitleMethod=Encode') >= 0, 'image subtitles -> burn-in restart (SubtitleStreamIndex=4, Encode)');
 check(__html('p-subt').indexOf('Pierwsza') < 0, 'app subtitles cleared for burned-in track');
-// playback info panel (arrows only: OSD -> DOWN -> RIGHT "Sceny" -> RIGHT "Jakość" -> RIGHT "Informacje" -> OK)
+// playback info panel (arrows only: OSD -> DOWN -> the last button "Informacje" -> OK)
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000);
-SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 });
-check(__els['pb3'].className === 'obf' && __els['pb0'].className === 'ob' && __els['pb1'].className === 'ob' && __els['pb2'].className === 'ob', 'OSD buttons use the solid backing (ob/obf), "Informacje" (4th) focused');
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); obGo(7);
+check(obF('info') && !obF('quality') && __vis('ob-prev') !== 'visible' && __vis('ob-next') !== 'visible', 'OSD: "Informacje" (last) focused, no episode buttons for a film: ' + obWhich());
 SamsungMapleFin.key({ keyCode: 29443 });
 check(__vis('pinfo') === 'visible' && __html('pi-k0') === 'Method' && __html('pi-v0').indexOf('Transcode') === 0 && __html('pi-v1').indexOf('segments') >= 0,
   'playback info panel: ' + __html('pi-v0') + ' / ' + __html('pi-v1'));
@@ -215,7 +225,7 @@ check(called('ResumePlay ').indexOf('ResumePlay 22 ') === 0 && called('ResumePla
 // pause / resume
 JCPlayer.OnCurrentPlayTime(1000);
 key(74);
-check(called('Pause') === 'Pause' && __els['p-icon']._attr.src === 'img/i-pause-28l.png', 'pause (icon swapped)');
+check(called('Pause') === 'Pause' && (__els['ob-pp']._src || '').indexOf('ob-play') >= 0, 'pause (the OSD button shows "play"): ' + __els['ob-pp']._src);
 key(74);
 check(called('Resume') === 'Resume', 'resume');
 
@@ -279,41 +289,46 @@ check(__els['hb0'].className === 'hbf' && desc().indexOf('row=') === 0, 'home: U
 key(5); key(5);
 check(__els['hb2'].className === 'hbf' && __els['hb0'].className === 'hb', 'header bar: RIGHT x2 -> "Ustawienia"');
 key(29443);
-check(__vis('info') === 'visible' && __html('info').indexOf('Ustawienia') >= 0 && __html('info').indexOf('SamsungMapleFin ' + SamsungMapleFin.config.version) >= 0, 'arrows only: "Ustawienia" opens info/settings');
-check(__html('inf-rows').indexOf('Serwer') >= 0 && __html('inf-rows').indexOf('Napisy') >= 0 && __html('inf-rows').indexOf('Transkodowanie') < 0, 'settings: the first page lists the sections');
+check(__vis('sp') === 'visible' && spT() === 'Ustawienia' && __html('sp-over') === 'SAMSUNGMAPLEFIN', 'arrows only: "Ustawienia" opens the settings panel: ' + __html('sp-over') + ' / ' + spT());
+check(spR().indexOf('Serwer') >= 0 && spR().indexOf('Napisy') >= 0 && spR().indexOf('sp-sub.png') > 0 && spR().indexOf('Tester') > 0 && spR().indexOf('Transkodowanie') < 0, 'settings: the first page lists the sections (icons, their values under them)');
 key(29461); key(29443);
-check(__html('info').indexOf('Odtwarzanie') >= 0 && __html('inf-rows').indexOf('Transkodowanie') < 0, 'settings: OK opens "Odtwarzanie mediów" (no "Transkodowanie" row: the video is encoded only when needed)');
-check(__html('inf-rows').indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
+check(spT().indexOf('Odtwarzanie') >= 0 && spR().indexOf('Transkodowanie') < 0, 'settings: OK opens "Odtwarzanie mediów" (no "Transkodowanie" row: the video is encoded only when needed)');
+check(spR().indexOf('(20 Mb/s)') >= 0, 'settings: quality row (default 20 Mb/s)');
 key(88);
-check(__vis('info') === 'visible' && __html('inf-rows').indexOf('Transkodowanie') < 0 && __html('inf-rows').indexOf('id="inf1" class="srowf"') >= 0, 'settings: RETURN -> back to the sections (on "Odtwarzanie"): ' + __vis('info') + ' ' + __html('inf-rows').substring(0, 200));
-check(__vis('inf-prev') === 'hidden', 'settings: no subtitle sample outside the subtitles page');
+check(__vis('sp') === 'visible' && spT() === 'Ustawienia' && spR().indexOf('id="spr1" class="spr58f"') >= 0, 'settings: RETURN -> back to the sections (on "Odtwarzanie"): ' + spR().substring(0, 200));
+check(__vis('inf-prev') !== 'visible', 'settings: no subtitle sample outside the subtitles page');
 key(29461); key(29443);
-check(__vis('inf-prev') === 'visible' && __html('inf-prev').indexOf('sub sub-normal') >= 0 && __html('inf-prev').indexOf('Te ustawienia') >= 0 && __html('inf-rows').indexOf('Rozmiar tekstu') >= 0,
+check(__vis('inf-prev') === 'visible' && __html('inf-prev').indexOf('sub sub-normal') >= 0 && __html('inf-prev').indexOf('Te ustawienia') >= 0 && spR().indexOf('Rozmiar tekstu') >= 0,
   'settings: "Napisy" page with a subtitle sample where subtitles play: ' + __html('inf-prev').substring(0, 60));
 key(29443);
-check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('id="pkr0" class="mrowf"') >= 0, 'settings: OK on "Wypalaj napisy" opens a drop-down on the current value');
+check(spT() === 'Wypalaj napisy' && spR().indexOf('id="spr0" class="spr44f"') >= 0, 'settings: OK on "Wypalaj napisy" opens its choices on the current value: ' + spT());
 key(29461); key(29443);
-check(__vis('pick') === 'hidden' && __files['SamsungMapleFin/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0, 'settings: DOWN + OK -> auto (persisted)');
+check(spT() === 'Napisy' && __files['SamsungMapleFin/settings.json'].indexOf('"subMethod\\":\\"auto') >= 0, 'settings: DOWN + OK -> auto (persisted)');
 key(29443); key(29460); key(29443);
 check(__files['SamsungMapleFin/settings.json'].indexOf('subMethod\\":\\"text') >= 0, 'settings: and back to text');
-key(29461); key(5);
-check(__files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0 && __html('inf-prev').indexOf('sub sub-large') >= 0, 'settings: RIGHT on "Rozmiar tekstu" -> large (saved, sample large)');
-key(29443);
-check(__vis('pick') === 'visible', 'settings: OK on "Rozmiar tekstu" opens the sizes');
+// every setting is a list (the current value marked): text size follows the focus in the sample
+key(29461); key(29443);
+check(spT() === 'Rozmiar tekstu', 'settings: OK on "Rozmiar tekstu" opens the sizes: ' + spT());
 key(29461);
-check(__html('inf-prev').indexOf('sub sub-xlarge') >= 0, 'settings: the sample follows the focus in the drop-down (xlarge)');
+check(__html('inf-prev').indexOf('sub sub-large') >= 0, 'settings: the sample follows the focus in the list (large)');
+key(29443);
+check(spT() === 'Napisy' && __files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0 && __html('inf-prev').indexOf('sub sub-large') >= 0, 'settings: OK -> large (saved, sample large, back on the page)');
+key(29443); key(29461);
+check(__html('inf-prev').indexOf('sub sub-xlarge') >= 0, 'settings: the sample follows the focus (xlarge)');
 key(88);
-check(__vis('pick') === 'hidden' && __html('inf-prev').indexOf('sub sub-large') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0, 'settings: RETURN cancels -> large again');
+check(spT() === 'Napisy' && __html('inf-prev').indexOf('sub sub-large') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"large') >= 0, 'settings: RETURN cancels -> large again');
 key(29443); key(29460); key(29443);
 check(__files['SamsungMapleFin/settings.json'].indexOf('"subSize\\":\\"normal') >= 0 && __html('inf-prev').indexOf('sub sub-normal') >= 0, 'settings: UP + OK -> normal (saved)');
 key(29461); key(29443);
-check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":false') >= 0 && __html('inf-prev').indexOf('subnb') >= 0, 'settings: OK on "Kolor tła" -> none (sample without the box)');
-key(5);
-check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":true') >= 0, 'settings: RIGHT -> background back');
+check(spT().indexOf('Kolor') === 0, 'settings: a yes / no kind of setting opens a list too: ' + spT());
+key(29461); key(29443);
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":false') >= 0 && __html('inf-prev').indexOf('subnb') >= 0 && spT() === 'Napisy', 'settings: "Kolor tła" -> none (sample without the box, the value under the name)');
+key(29443); key(29460); key(29443);
+check(__files['SamsungMapleFin/settings.json'].indexOf('"subBox\\":true') >= 0, 'settings: and the background back');
 key(88);
-check(__vis('inf-prev') === 'hidden' && __vis('info') === 'visible', 'settings: RETURN -> sections, sample hidden');
+check(__vis('inf-prev') === 'hidden' && __vis('sp') === 'visible' && spT() === 'Ustawienia', 'settings: RETURN -> sections, sample hidden');
 key(88);
-check(__vis('info') === 'hidden', 'RETURN closes it');
+check(__vis('sp') === 'hidden', 'RETURN closes it');
 key(29461);
 check(__els['hb2'].className === 'hb', 'DOWN leaves the header bar');
 
@@ -437,16 +452,16 @@ __sset.seekPicture = 'frame';
 __drain();
 // quality during playback: OSD -> DOWN -> RIGHT x2 "Jakość" -> OK: the BITRATES (current one marked) -> 8 Mb/s:
 // saved as the setting, the stream restarts at the position with the new limit (new PlaybackInfo)
-SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 });
-check(__els['pb2'].className === 'obf' && __els['pb3'].className === 'ob', 'OSD: "Jakość" button focused (3rd of 4)');
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); obGo(6);
+check(obF('quality') && !obF('info'), 'OSD: "Jakość" button focused: ' + obWhich());
 key(29443);
-check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('(20 Mb/s)') >= 0 && __html('pk-rows').indexOf('id="pkr0" class="srowf"') >= 0 && __html('pk-rows').indexOf('id="pkc0"') > 0, 'quality list opens on the current value (Auto, 20 Mb/s, checked): ' + __html('pk-rows').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').substring(0, 200));
+check(__vis('sp') === 'visible' && spR().indexOf('(20 Mb/s)') >= 0 && spR().indexOf('id="spr0" class="spr44f"') >= 0 && spR().split('id="spr')[1].indexOf('sp-radio.png') > 0, 'quality list opens on the current value (Auto, 20 Mb/s, radio on): ' + spR().replace(/<[^>]*>/g, '|').replace(/\|+/g, '|').substring(0, 200));
 key(29461); key(29461); key(29461);
-check(__html('pk-rows').indexOf('id="pkr3"') > 0 && /pkr3[^|]*8 Mb\/s/.test(__html('pk-rows').replace(/<\/div>/g, '|')) && __els['pkr3'].className === 'srowf', 'DOWN x3 -> 8 Mb/s');
+check(spR().indexOf('id="spr3"') > 0 && spR().split('id="spr3"')[1].split('id="spr4"')[0].indexOf('8 Mb/s') >= 0 && __els['spr3'].className === 'spr44f', 'DOWN x3 -> 8 Mb/s');
 __calls = []; __http = [];
 key(29443);
 var __qp = called('ResumePlay ');
-check(__vis('pick') === 'hidden' && __files['SamsungMapleFin/settings.json'].indexOf('"maxBitrateMbps\\":8') >= 0, 'quality 8 Mb/s saved as the setting');
+check(__vis('sp') === 'hidden' && __files['SamsungMapleFin/settings.json'].indexOf('"maxBitrateMbps\\":8') >= 0, 'quality 8 Mb/s saved as the setting');
 check(/\/Items\/m1\/PlaybackInfo[^\n]*"MaxStreamingBitrate":8000000/.test(__bodies.join('\n')) && __qp.indexOf('ResumePlay 495 ') === 0 && __qp.indexOf('MaxStreamingBitrate=8000000') > 0,
   'quality change: restart at the position (495 s) with a new PlaybackInfo and MaxStreamingBitrate=8000000 in the stream: ' + __qp.substring(0, 40) + ' / ' + (/MaxStreamingBitrate=\d+/.exec(__qp) || [''])[0]);
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(496000); __drainTo(5000);
@@ -601,13 +616,13 @@ check(__h7.indexOf('msg=fallback%3A%20video%20copy%20failed%20(render%20error%20
   'fallback logged ("fallback: video copy failed (render error 2) -> transcode"), the copied session stopped on the server');
 check(__files['SamsungMapleFin/settings.json'].indexOf('encodeItems') >= 0 && __files['SamsungMapleFin/settings.json'].indexOf('m7:m7') >= 0, 'fallback remembered (item:mediaSource in the store)');
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(91000); __drainTo(5000);
-SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); obGo(7); SamsungMapleFin.key({ keyCode: 29443 });
 check(__vis('pinfo') === 'visible' && __html('pi-v0').indexOf('Transcode (video encoded)') === 0 && __html('pi-k2') === 'Video' && __html('pi-v2').indexOf('video encoded (no video copy) (fallback after copy failed)') === 0,
   'info panel: ' + __html('pi-v0') + ' / ' + __html('pi-k2') + ': ' + __html('pi-v2'));
 SamsungMapleFin.key({ keyCode: 88 }); __drainTo(5000);
 // a quality change keeps the forced encode of this item (OSD buttons: LEFT from "Informacje" -> "Jakość")
 SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 4 });
-check(__els['pb2'].className === 'obf', 'OSD: "Jakość" focused');
+check(obF('quality'), 'OSD: "Jakość" focused');
 key(29443); key(29461); key(29461); key(29461);
 __calls = [];
 key(29443);
@@ -630,7 +645,7 @@ SamsungMapleFin.config.copyStartTimeoutMs = 15000;
 __bodies = []; __calls = []; __http = [];
 SamsungMapleFin.cmd({ cmd: 'playitem', text: 'm8', start: 0 }); __drainTo(0); __drainTo(0);
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(1000); __drain();
-SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 5 }); SamsungMapleFin.key({ keyCode: 29443 });
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: 29461 }); obGo(7); SamsungMapleFin.key({ keyCode: 29443 });
 check(top() === 'player' && __pis('m8').length === 1 && __copy(__pis('m8')[0]) && desc().indexOf('DirectStream') > 0 && __html('pi-v0') === 'DirectStream (video copied)' && __html('pi-v2') === 'video copied',
   'start watch: a time update in time -> the copy keeps playing (info: ' + __html('pi-v0') + ' / ' + __html('pi-v2') + '): ' + desc());
 SamsungMapleFin.key({ keyCode: 88 });
@@ -786,7 +801,7 @@ check(desc().indexOf('area=tracks') >= 0 && __els['d-more'].style.display === 'n
 SamsungMapleFin.cmd({ cmd: 'navigate', text: 'library:v1' });
 __drain();
 key(UP); key(RIGHT); key(ENTER);
-check(__vis('pick') === 'visible', 'library: UP -> bar, RIGHT -> "Sortuj" opens the picker');
+check(__vis('sp') === 'visible', 'library: UP -> bar, RIGHT -> "Sortuj" opens the picker');
 __http = [];
 key(DOWN); key(ENTER);
 check(__http.join('\n').indexOf('sortBy=DateCreated%2CSortName&sortOrder=Descending') >= 0, 'library: sort by date added (newest first)');
@@ -805,21 +820,21 @@ __routeFirst(/POST .*\/Items\/e5\/PlaybackInfo/, '{"PlaySessionId":"ps5","MediaS
   '"MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol"}]}]}');
 __routeFirst(/GET .*\/videos\/e5\/main\.m3u8\?/, __pl);
 __routeFirst(/GET .*\/MediaSegments\/e5/, '{"Items":[{"Type":"Intro","StartTicks":600000000,"EndTicks":1200000000},{"Type":"Commercial","StartTicks":3000000000,"EndTicks":3300000000},{"Type":"Outro","StartTicks":5600000000,"EndTicks":6000000000}]}');
-__routeFirst(/GET .*\/Shows\/s1\/Episodes\?.*startItemId=e5/, '{"Items":[{"Id":"e5","Name":"Odcinek 5","Type":"Episode"},{"Id":"e6","Name":"Odcinek 6","Type":"Episode","IndexNumber":6,"ParentIndexNumber":1}],"TotalRecordCount":2}');
+__routeFirst(/GET .*\/Shows\/s1\/Episodes\?.*adjacentTo=e5/, '{"Items":[{"Id":"e4","Name":"Odcinek 4","Type":"Episode","IndexNumber":4,"ParentIndexNumber":1},{"Id":"e5","Name":"Odcinek 5","Type":"Episode"},{"Id":"e6","Name":"Odcinek 6","Type":"Episode","IndexNumber":6,"ParentIndexNumber":1}],"TotalRecordCount":2}');
 SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:e5' });
 __drain();
 SamsungMapleFin.cmd({ cmd: 'playitem', text: 'e5' });
 __drain();
-check(top() === 'player' && __http.join('\n').indexOf('/MediaSegments/e5') >= 0 && __http.join('\n').indexOf('startItemId=e5') >= 0, 'player: media segments + next episode loaded');
+check(top() === 'player' && __http.join('\n').indexOf('/MediaSegments/e5') >= 0 && __http.join('\n').indexOf('adjacentTo=e5') >= 0 && __vis('ob-prev') === 'visible' && __vis('ob-next') === 'visible', 'player: media segments + previous / next episode loaded (their OSD buttons shown)');
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(65000);
 check(__vis('p-skip') === 'visible' && __html('p-skip').indexOf('Pomi') >= 0, 'intro (ask to skip): "Pomin ..." prompt at 1:05: ' + __html('p-skip'));
 __calls = [];
 SamsungMapleFin.key({ keyCode: ENTER }); __drain();
 check(__vis('p-skip') === 'hidden' && __calls.join(',').indexOf('main/2.ts') >= 0, 'OK on the prompt skips to the intro end (2:00 = segment 2): ' + __calls.join(',').substring(0, 120));
 JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(2000);
-// scenes: OSD -> DOWN -> RIGHT "Sceny" -> OK -> second chapter (3:20)
-SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: DOWN }); SamsungMapleFin.key({ keyCode: RIGHT }); SamsungMapleFin.key({ keyCode: ENTER });
-check(__vis('pick') === 'visible' && __html('pk-rows').indexOf('Akcja') >= 0, 'OSD "Sceny" opens the chapter list');
+// scenes: OSD -> DOWN -> "Sceny" (an episode: prev 0, rw, pp, ff, next, audio, sub, scenes 7) -> OK -> second chapter (3:20)
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: DOWN }); obGo(7); SamsungMapleFin.key({ keyCode: ENTER });
+check(__vis('sp') === 'visible' && spR().indexOf('Akcja') >= 0 && spT() === 'Sceny', 'OSD "Sceny" opens the chapter list in the side panel');
 __calls = [];
 SamsungMapleFin.key({ keyCode: DOWN }); SamsungMapleFin.key({ keyCode: ENTER }); __drain();
 check(__calls.join(',').indexOf('main/3.ts') >= 0, 'chapter "Akcja" -> seek to 3:20 (segment 3): ' + __calls.join(',').substring(0, 120));
@@ -858,6 +873,47 @@ SamsungMapleFin.key({ keyCode: 88 });
 __drain();
 check(top() === 'details' && __vis('toast') === 'hidden' && __http.join('\n').indexOf('/Items/e6/PlaybackInfo') < 0, 'RETURN cancels the countdown: nothing plays');
 SamsungMapleFin.subs.settings.autoNext = false;
+
+// OSD "next episode" button: e5 stops, e6 plays in its place; RETURN then goes to e6's details
+__routeFirst(/POST .*\/Items\/e6\/PlaybackInfo/, '{"PlaySessionId":"ps6","MediaSources":[{"Id":"e6","Container":"mkv","SupportsDirectPlay":false,"SupportsTranscoding":true,"TranscodingUrl":"/videos/e6/main.m3u8?MediaSourceId=e6&PlaySessionId=ps6&ApiKey=tok123",' +
+  '"MediaStreams":[{"Index":0,"Type":"Video"},{"Index":1,"Type":"Audio","Language":"pol"}]}]}');
+__routeFirst(/GET .*\/videos\/e6\/main\.m3u8\?/, __pl);
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:e5' });
+__drain();
+SamsungMapleFin.cmd({ cmd: 'playitem', text: 'e5' });
+__drain();
+JCPlayer.OnBufferingComplete(); JCPlayer.OnCurrentPlayTime(2000);
+SamsungMapleFin.key({ keyCode: 31 }); SamsungMapleFin.key({ keyCode: DOWN });
+check(obF('pp') && __vis('p-card') !== 'visible', 'episode: play / pause focused, no episode card');
+obGo(0);
+check(obF('prev') && __vis('p-card') === 'visible' && __html('p-cardt') === 'Odcinek 4' && __html('p-cardh').indexOf('POPRZEDNI') === 0, 'OSD: "previous episode" is the first button, its card shows S1:E4: ' + __html('p-cardh') + ' / ' + __html('p-cardt'));
+obGo(4);
+check(obF('next') && __vis('p-card') === 'visible' && __html('p-cardt') === 'Odcinek 6' && __html('p-cardm').indexOf('S1:E6') === 0, 'OSD: "next episode" after fast-forward, its card: ' + __html('p-cardm') + ' / ' + __html('p-cardt'));
+__http = [];
+SamsungMapleFin.key({ keyCode: ENTER }); __drain();
+check(top() === 'player' && desc().indexOf('e6') < 0 && __http.join('\n').indexOf('Sessions/Playing/Stopped') >= 0 && __http.join('\n').indexOf('/Items/e6/PlaybackInfo') >= 0 && __vis('ob-prev') === 'hidden' && __vis('p-card') !== 'visible',
+  'OSD "next episode": e5 stopped, e6 plays (its neighbours unknown: buttons hidden): ' + __http.join(' ').substring(0, 300));
+key(RETURN);
+check(top() === 'details' && desc().indexOf('e6') >= 0, 'RETURN from the next episode played from the OSD -> its details: ' + desc());
+
+// a series: play / resume the next episode is the first button (focused), the episodes a row of cards
+__routeFirst(/GET .*\/Items\/s1\?/, '{"Id":"s1","Name":"Serial","Type":"Series","ProductionYear":2020,"Overview":"Opis serialu","ImageTags":{"Primary":"p"},"BackdropImageTags":["bt"],"UserData":{}}');
+__routeFirst(/GET .*\/Shows\/s1\/Seasons\?/, '{"Items":[{"Id":"se1","Name":"Sezon 1","Type":"Season","IndexNumber":1,"UserData":{}}],"TotalRecordCount":1}');
+__routeFirst(/GET .*\/Shows\/s1\/Episodes\?.*seasonId=se1/, '{"Items":[{"Id":"e4","Name":"Odcinek 4","Type":"Episode","IndexNumber":4,"ParentIndexNumber":1,"RunTimeTicks":6000000000,"UserData":{"Played":true}},' +
+  '{"Id":"e5","Name":"Odcinek 5","Type":"Episode","IndexNumber":5,"ParentIndexNumber":1,"RunTimeTicks":6000000000,"Overview":"Opis piatego","UserData":{}}],"TotalRecordCount":2}');
+__http = [];
+SamsungMapleFin.cmd({ cmd: 'navigate', text: 'details:s1' });
+__drain();
+check(top() === 'details' && desc().indexOf('area=sbtns') > 0 && __html('d-sbtns').indexOf('S1:E5') > 0 && __html('d-sbtns').indexOf('class="btnf"') > 0 && __http.join('\n').indexOf('seriesId=s1') > 0,
+  'series: the next episode (NextUp of the series) is the first, focused button: ' + desc() + ' / ' + __html('d-sbtns').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|'));
+check(__html('d-list').indexOf('5. Odcinek 5') >= 0 && __html('d-epov').indexOf('Opis piatego') >= 0, 'series: episode cards (number + name under the picture), the focused (first unwatched) one\'s overview under the row: ' + __html('d-epov'));
+key(DOWN); key(DOWN); key(LEFT);
+check(desc().indexOf('area=episodes') > 0 && __html('d-epov') === '', 'series: DOWN x2 -> the cards, LEFT -> episode 4 (no overview): ' + desc());
+key(UP); key(UP);
+check(desc().indexOf('area=sbtns') > 0, 'series: UP x2 -> back on the buttons');
+key(ENTER);
+check(top() === 'player' && __http.join('\n').indexOf('/Items/e5/PlaybackInfo') >= 0, 'series: OK on the first button plays the next episode (e5)');
+key(RETURN);
 
 // ---------------- DOM budget per key (deterministic layer of the repaint budget) ----------------
 // What Maple repaints follows from the DOM work a key causes (docs/PERFORMANCE.md "Quirks"): a new

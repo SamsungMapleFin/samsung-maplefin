@@ -127,7 +127,8 @@ export const REPAINT_BUDGET = {
     await move('sections: DOWN', key('DOWN'), 150);
     await move('sections: ENTER (playback)', key('ENTER'), 540);
     await move('playback: DOWN', key('DOWN'), 100);
-    await move('quality: ENTER (drop-down)', key('ENTER'), 100);
+    // a page of the side panel: its rows' box (334x479 = 160 kpx; the old modal picker was 640x530)
+    await move('quality: ENTER (drop-down)', key('ENTER'), 170);
     await move('drop-down: DOWN', key('DOWN'), 130);
     await move('drop-down: RETURN', key('RETURN'), 540);
     await move('section: RETURN', key('RETURN'), 430);
@@ -139,8 +140,12 @@ export const REPAINT_BUDGET = {
     await t.eval('return EMU_AT(60);');
     await step(t, '');
     await move('player: INFO (OSD)', key('INFO'), 460);
+    // icon buttons (a film): play/pause focused, then ff, audio, subtitles, scenes, quality, info
     await move('player: DOWN (buttons)', key('DOWN'), 60);
     await move('player: RIGHT (button)', key('RIGHT'), 60);
+    await move('player: RIGHT (audio)', key('RIGHT'), 60);
+    await move('player: RIGHT (subtitles)', key('RIGHT'), 60);
+    await move('player: RIGHT (scenes)', key('RIGHT'), 60);
     await move('player: RIGHT (quality)', key('RIGHT'), 60);
     await move('player: RIGHT (info)', key('RIGHT'), 60);
     await move('player: ENTER (info panel)', key('ENTER'), 360, 360);
