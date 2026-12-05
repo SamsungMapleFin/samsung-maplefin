@@ -14,19 +14,19 @@
     "test:tv": "node tvemu/run.mjs"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.4",
-    "@babel/plugin-transform-member-expression-literals": "^8.0.1",
-    "@babel/plugin-transform-property-literals": "^8.0.1",
-    "@babel/plugin-transform-reserved-words": "^8.0.1",
-    "@babel/preset-env": "^8.1.4",
+    "@babel/core": "^8.1.5",
+    "@babel/plugin-transform-member-expression-literals": "^8.1.5",
+    "@babel/plugin-transform-property-literals": "^8.1.5",
+    "@babel/plugin-transform-reserved-words": "^8.1.5",
+    "@babel/preset-env": "^8.1.5",
     "acorn": "^8.19.0",
     "es5-shim": "^4.6.7",
     "json3": "^3.3.3",
     "mpegts.js": "^1.8.2",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.65.2",
     "promise-polyfill": "^8.3.0",
     "terser": "^5.51.4",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.1"
   }
 }
