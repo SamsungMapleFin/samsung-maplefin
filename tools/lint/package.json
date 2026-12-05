@@ -7,7 +7,7 @@
     "lint": "cd ../.. && node tools/lint/node_modules/eslint/bin/eslint.js --max-warnings 0 src"
   },
   "devDependencies": {
-    "eslint": "^9.39.5",
+    "eslint": "^10.16.0",
     "typescript": "5.9",
     "typescript-eslint": "^8.74.0"
   }
