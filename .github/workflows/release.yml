@@ -24,6 +24,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # the signing keys (APP_SIGNING_KEY, APP_SIGNING_KEY_MLDSA) are secrets of this environment only,
+    # which allows the branch main and the tags v* (not pull requests or other branches)
+    environment: release
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
