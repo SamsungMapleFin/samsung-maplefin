@@ -3,6 +3,11 @@
 Users sync the widget (developer mode) **once**. Afterwards the TV runs the newest app version
 that the SamsungMapleFin Jellyfin plugin serves; the copy bundled in the widget is the fallback.
 
+The plugin (0.3.0+) gets new app versions by itself: it reads the `app.json` asset of the newest GitHub
+release (written and signed by `tools/app-json.mjs` in `release.yml`) and serves the zip once its
+ECDSA P-256 signature verifies with a key built into the plugin. So an app release reaches the TVs
+without a plugin release or a Jellyfin restart.
+
 ## Widget layout (release build, `dist/`)
 
 | File | Role |

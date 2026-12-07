@@ -54,6 +54,14 @@ jobs:
           node package-widget.mjs
           ls -l release
 
+      # app.json: the signed description of this release that the server plugin (0.3.0+) downloads
+      # (tools/app-json.mjs). Needs the secret APP_SIGNING_KEY (PEM, ECDSA P-256 private key whose public
+      # half is in the plugin's AppUpdater.TrustedKeys); without it the release has no app.json.
+      - name: Sign for the plugin's automatic download
+        env:
+          APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
+        run: node tools/app-json.mjs
+
       - name: Changelog
         run: |
           {
@@ -76,8 +84,9 @@ jobs:
             echo "### Install / update"
             echo
             echo "- **Already installed:** nothing to do when your Jellyfin server has the SamsungMapleFin plugin"
-            echo "  (repository \`https://samsungmaplefin.github.io/manifest.json\`): the plugin update ships this"
-            echo "  version and the TV loads it from the server at the next app start."
+            echo "  (repository \`https://samsungmaplefin.github.io/manifest.json\`, plugin 0.3.0 or newer): the plugin"
+            echo "  downloads this version within 6 hours (or at once: plugin page → *Check now*) and the TV loads"
+            echo "  it from the server at the next app start."
             echo "- **New install:** TV → Internet@TV → Settings (signed in as \`develop\`) → Developer → IP Address setup \`49.13.208.121\`"
             echo "  (public install server, always the latest release) → *User Application Synchronization*."
             echo "- **Own web server:** put the zip under \`Widgets/\`, replace \`YOUR-WEB-SERVER\` in \`widgetlist.xml\`"
@@ -93,31 +102,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" release/*.zip release/widgetlist.xml \
+          gh release create "$TAG" release/*.zip release/widgetlist.xml $(ls release/app.json 2>/dev/null) \
             --repo "$GITHUB_REPOSITORY" --title "SamsungMapleFin $VER" --notes-file notes.md
-
-      # Tell the server plugin at once (its app-update.yml also checks hourly): push the tag name to
-      # the branch `app-release` of the plugin repository, whose push starts its app-update.yml. Needs
-      # the secret PLUGIN_DEPLOY_KEY: the private half of a read-write deploy key of
-      # SamsungMapleFin/jellyfin-plugin-samsungmaplefin. Without it this step does nothing.
-      - name: Start the plugin update
-        env:
-          KEY: ${{ secrets.PLUGIN_DEPLOY_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::notice::PLUGIN_DEPLOY_KEY not set: the plugin picks up $TAG at its next hourly check"
-            exit 0
-          fi
-          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/plugin && chmod 600 ~/.ssh/plugin
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/plugin -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          # on top of the plugin's main: a push runs the workflows of the pushed commit
-          d=$(mktemp -d)
-          git clone -q --depth 1 --branch main git@github.com:SamsungMapleFin/jellyfin-plugin-samsungmaplefin.git "$d"
-          cd "$d" && git checkout -q -b app-release
-          echo "$TAG" > app-release.txt
-          git add app-release.txt
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "app release $TAG"
-          git push -q -f git@github.com:SamsungMapleFin/jellyfin-plugin-samsungmaplefin.git app-release \
-            || echo "::warning::could not start the plugin update; it picks up $TAG at its next hourly check"
-          rm -f ~/.ssh/plugin
