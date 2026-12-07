@@ -55,11 +55,17 @@ jobs:
           ls -l release
 
       # app.json: the signed description of this release that the server plugin (0.3.0+) downloads
-      # (tools/app-json.mjs). Needs the secret APP_SIGNING_KEY (PEM, ECDSA P-256 private key whose public
-      # half is in the plugin's AppUpdater.TrustedKeys); without it the release has no app.json.
+      # (tools/app-json.mjs): two signatures of the zip, ECDSA P-384 and the post-quantum ML-DSA-65.
+      # Secrets APP_SIGNING_KEY (PEM, ECDSA P-384) and APP_SIGNING_KEY_MLDSA (PEM, ML-DSA-65); their public
+      # halves are in the plugin's AppUpdater.EcdsaKeys / MlDsaKeys. Without both there is no app.json.
+      # Node 24 for ML-DSA (its bundled OpenSSL 3.5); only this step runs on it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Sign for the plugin's automatic download
         env:
           APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
+          APP_SIGNING_KEY_MLDSA: ${{ secrets.APP_SIGNING_KEY_MLDSA }}
         run: node tools/app-json.mjs
 
       - name: Changelog
