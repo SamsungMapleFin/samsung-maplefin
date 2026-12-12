@@ -30,7 +30,7 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
@@ -62,7 +62,7 @@ jobs:
       # Secrets APP_SIGNING_KEY (PEM, ECDSA P-384) and APP_SIGNING_KEY_MLDSA (PEM, ML-DSA-65); their public
       # halves are in the plugin's AppUpdater.EcdsaKeys / MlDsaKeys. Without both there is no app.json.
       # Node 24 for ML-DSA (its bundled OpenSSL 3.5); only this step runs on it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Sign for the plugin's automatic download
