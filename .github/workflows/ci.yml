@@ -22,7 +22,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
@@ -54,7 +54,7 @@ jobs:
           WIDGET_HOST: YOUR-WEB-SERVER
         run: node package-widget.mjs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: samsung-maplefin-${{ github.sha }}
           path: |
@@ -67,7 +67,7 @@ jobs:
   gallery:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
@@ -82,7 +82,7 @@ jobs:
           npm run gallery:shots
           echo "done=1" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.shots.outputs.done == '1'
         with:
           name: gallery-shots-${{ github.sha }}
@@ -110,13 +110,13 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "key=$(printf '%s' "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.pre.outputs.url != ''
 
       - name: Cache TV engine (libraries + jsrun)
         if: steps.pre.outputs.url != ''
         id: tvcache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/tv-engine
           key: tv-engine-${{ steps.pre.outputs.key }}-${{ hashFiles('.github/ci/tv-engine/*') }}
@@ -186,13 +186,13 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "key=$(printf '%s' "$URL" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.pre.outputs.url != ''
 
       - name: Cache the prepared TV emulator
         if: steps.pre.outputs.url != ''
         id: tvcache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/tvemu
           key: tvemu-${{ steps.pre.outputs.key }}-${{ hashFiles('tvemu/prepare.sh', 'tvemu/src/*', '.github/ci/tv-engine/decrypt-sec.py') }}
@@ -234,7 +234,7 @@ jobs:
           npm run build
           TVEMU=$HOME/tvemu npm run test:tv
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.ready.outputs.ok == '1'
         with:
           name: tv-render-${{ github.sha }}
@@ -254,7 +254,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Tag a new version
